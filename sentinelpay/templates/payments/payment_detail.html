@@ -1,22 +1,22 @@
 {% extends "banking/base.html" %}
 {% block title %}Payment receipt · SentinelPay{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'dashboard' %}"><span aria-hidden="true">←</span> Back to overview</a>
-<header class="receipt-head">
-  <div>
-    <p class="eyebrow">Payment activity</p>
-    <h1 class="page-title">Payment receipt</h1>
-    <p class="receipt-reference">Reference · {{ payment.public_ref }}</p>
-  </div>
-  <div class="receipt-actions">
-    <span class="status-pill {% if payment.status == 'SUCCEEDED' %}status-succeeded{% elif payment.status == 'FAILED' or payment.status == 'REJECTED' %}status-failed{% elif payment.status == 'HELD_FOR_REVIEW' %}status-held{% elif payment.status == 'UNKNOWN' %}status-unknown{% endif %}">{{ payment.get_status_display }}</span>
-    <button class="btn-outline-soft no-print" type="button" onclick="window.print()">Print receipt</button>
-  </div>
-</header>
+<div class="receipt-page">
+  <a class="back-link" href="{% url 'dashboard' %}"><span aria-hidden="true">←</span> Back to overview</a>
+  <header class="receipt-head">
+    <div>
+      <p class="eyebrow">Payment activity</p>
+      <h1 class="page-title">Payment receipt</h1>
+      <p class="receipt-reference">Reference · {{ payment.public_ref }}</p>
+    </div>
+    <div class="receipt-actions">
+      <span class="status-pill {% if payment.status == 'SUCCEEDED' %}status-succeeded{% elif payment.status == 'FAILED' or payment.status == 'REJECTED' %}status-failed{% elif payment.status == 'HELD_FOR_REVIEW' %}status-held{% elif payment.status == 'UNKNOWN' %}status-unknown{% endif %}">{{ payment.get_status_display }}</span>
+      <button class="btn-outline-soft no-print" type="button" onclick="window.print()">Print receipt</button>
+    </div>
+  </header>
 
-<div class="row g-3">
-  <div class="col-12 col-lg-6">
-    <section class="panel detail-panel">
+  <div class="receipt-grid">
+    <section class="panel detail-panel receipt-card">
       <h2 class="detail-heading">Payment details</h2>
       <p class="amount-highlight">{{ payment.amount }} <span class="fs-6 fw-semibold">{{ payment.currency }}</span></p>
       <dl class="detail-list">
@@ -29,9 +29,7 @@
         <div class="detail-row"><dt>Date and time</dt><dd>{{ payment.created_at|date:"d M Y · H:i:s" }}</dd></div>
       </dl>
     </section>
-  </div>
-  <div class="col-12 col-lg-6">
-    <section class="panel detail-panel">
+    <section class="panel detail-panel receipt-card">
       <h2 class="detail-heading">Risk assessment</h2>
       <p class="risk-score">{{ payment.fraud_score|default:"—" }} <small>/ 100 risk score</small></p>
       <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 50 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default:0 }}">
@@ -52,9 +50,7 @@
         <p class="case-notice">This payment was referred to the fraud review queue. No debit was posted.</p>
       {% endif %}
     </section>
-  </div>
-  <div class="col-12">
-    <section class="panel detail-panel timeline-panel">
+    <section class="panel detail-panel timeline-panel receipt-card receipt-wide">
       <div class="section-heading">
         <div>
           <h2 class="detail-heading">Processing timeline</h2>
@@ -75,9 +71,7 @@
         {% endfor %}
       </ol>
     </section>
-  </div>
-  <div class="col-12">
-    <section class="panel detail-panel">
+    <section class="panel detail-panel receipt-card receipt-wide">
       <h2 class="detail-heading">Ledger activity</h2>
       {% for e in ledger_entries %}
         <div class="ledger-row"><span>{{ e.created_at|date:"d M Y · H:i:s" }} · {{ e.account.account_ref }}</span><strong>{{ e.amount }} {{ payment.currency }}</strong></div>

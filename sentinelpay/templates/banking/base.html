@@ -10,10 +10,10 @@
 
     <title>{% block title %}SentinelPay{% endblock %}</title>
 
-    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=22">
+    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=29">
 </head>
 
-<body>
+<body class="{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'register' %}auth-login{% endif %}">
 
     <!-- ============================= -->
     <!-- TOP NAVIGATION -->
