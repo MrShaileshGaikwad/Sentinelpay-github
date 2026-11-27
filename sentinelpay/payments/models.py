@@ -43,6 +43,13 @@ class Payment(models.Model):
             models.CheckConstraint(condition=Q(amount__gt=0), name="payment_amount_positive"),
         ]
 
+    @property
+    def fraud_analysis_complete(self):
+        return bool(self.fraud_reasons) and all(
+            "triggered" in rule and "evaluated" in rule
+            for rule in self.fraud_reasons
+        )
+
     def __str__(self):
         return f"Payment {self.public_ref} {self.status}"
 

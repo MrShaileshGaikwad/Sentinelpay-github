@@ -21,7 +21,13 @@ from .forms import (
     PaymentForm,
 )
 from .models import FraudCase, Payment
-from .services import IdempotencyConflict, InsufficientFunds, PaymentError, create_payment
+from .services import (
+    IdempotencyConflict,
+    InsufficientFunds,
+    PaymentError,
+    create_payment,
+    evaluate_payment_risk,
+)
 
 CASE_TRANSITIONS = {
     FraudCase.Status.NEW: {
@@ -106,10 +112,12 @@ def payment_review(request):
         messages.error(request, "The saved payment details are no longer valid. Please start again.")
         return redirect("payments:new")
 
+    review_data = form.cleaned_data.copy()
+
     if request.method == "POST":
         if request.POST.get("confirm") != "yes":
             return HttpResponse("Confirm the payment using the review button.", status=400)
-        data = form.cleaned_data
+        data = review_data
         try:
             payment = create_payment(
                 customer=request.user,
@@ -129,12 +137,19 @@ def payment_review(request):
             request.session.pop("payment_review", None)
             return redirect("payments:detail", public_ref=payment.public_ref)
 
+    risk_preview = evaluate_payment_risk(
+        customer=request.user,
+        account=review_data["source_account"],
+        beneficiary=review_data["beneficiary"],
+        amount=review_data["amount"],
+    )
     return render(request, "payments/payment_review.html", {
         "form": form,
-        "source_account": form.cleaned_data["source_account"],
-        "beneficiary": form.cleaned_data["beneficiary"],
-        "amount": form.cleaned_data["amount"],
-        "merchant_code": form.cleaned_data["merchant_code"],
+        "source_account": review_data["source_account"],
+        "beneficiary": review_data["beneficiary"],
+        "amount": review_data["amount"],
+        "merchant_code": review_data["merchant_code"],
+        "risk_preview": risk_preview,
     })
 
 

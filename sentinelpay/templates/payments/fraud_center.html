@@ -89,7 +89,7 @@
             <td>{{ p.created_at|date:"d M Y · H:i:s" }}</td>
             <td class="amount-cell">{{ p.amount|floatformat:2 }} {{ p.currency }}</td>
             <td>{{ p.customer.get_username }}</td>
-            <td><span class="risk-score-small">{{ p.fraud_score|default:"—" }}</span> / 100</td>
+            <td><span class="risk-score-small">{{ p.fraud_score|default_if_none:"—" }}</span> / 100</td>
             <td>{{ p.fraud_decision|default:"—" }}</td>
             <td>{{ p.get_status_display }}</td>
             <td><a class="payment-view" href="{% url 'payments:detail' public_ref=p.public_ref %}">Details</a></td>

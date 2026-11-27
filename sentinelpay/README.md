@@ -61,10 +61,12 @@ Scores are the capped sum of these rule weights. They are explainable rule point
 | R-04 | At least 3 failed or rejected attempts occurred in the previous hour | 20 |
 | R-05 | Beneficiary was added within the previous 24 hours | 15 |
 | R-06 | Payment initiated from 00:00 through 04:59 local time | 10 |
-| R-07 | New device | 15 (inactive; device data is not collected) |
-| R-08 | IP country differs from home country | 15 (inactive; IP-country data is not collected) |
+| R-07 | New device | 15 (not evaluated until device data is collected) |
+| R-08 | IP country differs from home country | 15 (not evaluated until IP-country data is available) |
 
 Scores 0–29 are approved, 30–49 require step-up, 50–79 are held for review, and 80–100 are declined. Step-up is not implemented, so step-up decisions are also held without a debit. These thresholds are fixed educational policy and must not be treated as production banking controls.
+
+Every payment uses the same rules and thresholds. The receipt shows every rule's outcome; checks without enough data are marked "Not evaluated" and do not add points. A zero score means no evaluated rule triggered, not that fraud is impossible.
 
 ## Run locally (Windows PowerShell)
 

@@ -1513,8 +1513,7 @@ img {
 .account-card-footer {
     display: grid;
 
-    grid-template-columns:
-        repeat(2, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 
     gap: 20px;
 
@@ -1524,6 +1523,12 @@ img {
 
     border-top:
         1px solid rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 640px) {
+    .account-card-footer {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .account-card-footer span {

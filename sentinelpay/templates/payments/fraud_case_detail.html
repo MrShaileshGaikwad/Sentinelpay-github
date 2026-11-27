@@ -28,15 +28,23 @@
       <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 50 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default:0 }}">
         <span style="width: {{ payment.fraud_score|default:0 }}%"></span>
       </div>
-      <h3 class="detail-heading case-subheading">Triggered rules</h3>
+      <h3 class="detail-heading case-subheading">Rule-by-rule analysis</h3>
       {% if payment.fraud_reasons %}
         <ul class="rule-list">
         {% for reason in payment.fraud_reasons %}
-          <li><strong>{{ reason.rule_id }}</strong> (+{{ reason.points }}): {{ reason.explanation }}</li>
+          <li>
+            <strong>{{ reason.rule_id }}</strong> ·
+            {% if reason.triggered or reason.points > 0 %}Triggered (+{{ reason.points }})
+            {% elif not reason.evaluated %}Not evaluated
+            {% else %}Not triggered (+0){% endif %}: {{ reason.explanation }}
+          </li>
         {% endfor %}
         </ul>
+        {% if not payment.fraud_analysis_complete %}
+          <p class="section-caption">Legacy record: only triggered rules were stored; outcomes for other rules are unavailable.</p>
+        {% endif %}
       {% else %}
-        <p class="section-caption">No individual rule explanation was stored for this case.</p>
+        <p class="section-caption">No rule-by-rule analysis was stored for this payment.</p>
       {% endif %}
     </section>
 

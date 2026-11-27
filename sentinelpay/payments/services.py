@@ -27,9 +27,6 @@ from .gateway import SIMULATOR_MERCHANTS, GatewayOutcome, SimulatedGateway
 from .models import FraudCase, LedgerEntry, Payment
 from .states import Status, transition
 
-HOME_COUNTRY = "IN"
-
-
 class PaymentError(Exception):
     pass
 
@@ -75,16 +72,21 @@ def _build_context(customer, account, beneficiary, amount, now) -> PaymentContex
     local_time = timezone.localtime(now)
     return PaymentContext(
         amount=amount,
-        customer_avg_amount_30d=Decimal(str(avg or "0")),
+        source_account_avg_amount_30d=Decimal(str(avg or "0")),
         payments_last_hour=recent.count(),
         failed_attempts_last_hour=recent.filter(status__in=[Status.FAILED, Status.REJECTED]).count(),
         beneficiary_added_at=beneficiary.created_at if beneficiary else None,
         payment_time=local_time,
-        # LIMITATION: this slice captures no device or IP data, so R-07 and R-08 never fire.
-        is_new_device=False,
-        ip_country=HOME_COUNTRY,
-        home_country=HOME_COUNTRY,
+        is_new_device=None,
+        ip_country=None,
+        home_country=None,
     )
+
+
+def evaluate_payment_risk(*, customer, account, beneficiary, amount, now=None):
+    """Evaluate the same risk context used during payment processing."""
+    now = now or timezone.now()
+    return evaluate(_build_context(customer, account, beneficiary, amount, now))
 
 
 def _post_debit(payment: Payment) -> bool:
@@ -157,7 +159,9 @@ def _process(
     if amount > account.balance:
         raise InsufficientFunds("Insufficient balance for this payment.")
 
-    evaluation = evaluate(_build_context(customer, account, beneficiary, amount, now))
+    evaluation = evaluate_payment_risk(
+        customer=customer, account=account, beneficiary=beneficiary, amount=amount, now=now
+    )
 
     payment = Payment.objects.create(
         customer=customer,
@@ -172,8 +176,14 @@ def _process(
         fraud_decision=evaluation.decision,
         fraud_ruleset_version=evaluation.ruleset_version,
         fraud_reasons=[
-            {"rule_id": r.rule_id, "points": r.points, "explanation": r.explanation}
-            for r in evaluation.triggered_rules
+            {
+                "rule_id": r.rule_id,
+                "triggered": r.triggered,
+                "evaluated": r.evaluated,
+                "points": r.points,
+                "explanation": r.explanation,
+            }
+            for r in evaluation.results
         ],
         created_at=now,
     )

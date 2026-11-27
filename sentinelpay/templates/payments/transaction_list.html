@@ -53,7 +53,7 @@
             <td>{{ p.created_at|date:"d M Y · H:i" }}</td>
             <td>{{ p.source_account.masked_ref }}</td>
             <td class="text-end amount-cell">{{ p.amount|floatformat:2 }} {{ p.currency }}</td>
-            <td><span class="status-pill {% if p.status == 'SUCCEEDED' %}status-succeeded{% elif p.status == 'FAILED' or p.status == 'REJECTED' %}status-failed{% elif p.status == 'HELD_FOR_REVIEW' %}status-held{% elif p.status == 'UNKNOWN' %}status-unknown{% endif %}">{{ p.get_status_display }}</span><div class="merchant-sub">Risk {{ p.fraud_score|default:"—" }}/100</div></td>
+            <td><span class="status-pill {% if p.status == 'SUCCEEDED' %}status-succeeded{% elif p.status == 'FAILED' or p.status == 'REJECTED' %}status-failed{% elif p.status == 'HELD_FOR_REVIEW' %}status-held{% elif p.status == 'UNKNOWN' %}status-unknown{% endif %}">{{ p.get_status_display }}</span><div class="merchant-sub">Risk {{ p.fraud_score|default_if_none:"—" }}/100</div></td>
             <td class="text-end"><a class="payment-view" href="{% url 'payments:detail' public_ref=p.public_ref %}">View <span aria-hidden="true">→</span></a></td>
           </tr>
         {% empty %}

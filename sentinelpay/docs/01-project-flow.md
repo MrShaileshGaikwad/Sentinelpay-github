@@ -65,9 +65,9 @@ On confirmation, `payments.views.payment_review` calls `payments.services.create
 5. Checks the available account balance.
 6. Builds a fraud context from persisted payment history, the beneficiary creation time, amount, and local time.
 7. Calls the existing deterministic rules engine in `fraud_engine/engine.py`.
-8. Persists the payment with the evaluated score, decision, triggered-rule explanations, and ruleset version, and appends processing events through the audit service.
+8. Persists the payment with the evaluated score, decision, every rule outcome and explanation, and ruleset version, and appends processing events through the audit service.
 
-The eight rule results and the decision thresholds are documented in the project README. They are educational rule points, not calibrated fraud probabilities. Device and IP-country rules are inactive because the application does not collect those signals.
+The eight rule results and the decision thresholds are documented in the project README. They are educational rule points, not calibrated fraud probabilities. Rules that lack required data are marked not evaluated and add no points. Device and IP-country rules remain unevaluated because the application does not collect those signals.
 
 ### 8. Apply the fraud decision and simulator outcome
 

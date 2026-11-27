@@ -478,7 +478,7 @@
 
                 <p class="section-caption">
 
-                    Current balances across your linked accounts.
+                    Balances across your linked accounts
 
                 </p>
 
@@ -607,7 +607,7 @@
                     <div>
 
                         <span>
-                            Opened
+                            Opened / on file
                         </span>
 
                         <strong>
@@ -618,9 +618,24 @@
 
                             {% else %}
 
-                                Not on file
+                                On file since {{ account.created_at|date:"d M Y" }}
 
                             {% endif %}
+
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Card valid thru
+                        </span>
+
+                        <strong>
+
+                            {{ account.debit_card_expiry_date|date:"m/y" }}
 
                         </strong>
 
@@ -1019,7 +1034,7 @@
                                 </th>
 
                                 <th scope="col">
-                                    Fraud check
+                                    Fraud outcome
                                 </th>
 
                                 <th scope="col">

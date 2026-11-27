@@ -74,6 +74,13 @@ def test_fraud_result_is_stored_with_ruleset_version(customer, account, old_bene
     assert p.fraud_score == 0
     assert p.fraud_decision == "APPROVE"
     assert p.fraud_ruleset_version == "1.0.0"
+    assert len(p.fraud_reasons) == 8
+    rules = {rule["rule_id"]: rule for rule in p.fraud_reasons}
+    assert rules["R-01"]["evaluated"] is True
+    assert rules["R-01"]["triggered"] is False
+    assert rules["R-02"]["evaluated"] is False
+    assert rules["R-07"]["evaluated"] is False
+    assert rules["R-08"]["evaluated"] is False
 
 
 @pytest.mark.django_db
@@ -107,9 +114,11 @@ def test_gateway_decline_does_not_debit(customer, account, old_beneficiary):
 
 
 @pytest.mark.django_db
-def test_gateway_timeout_is_unknown_not_success_and_retry_does_not_debit(customer, account, old_beneficiary):
+def test_gateway_timeout_is_unknown_not_success_and_retry_does_not_debit(client, customer, account, old_beneficiary):
     p = pay(customer, account, old_beneficiary, merchant="SIM-TIMEOUT", key="timeout-1")
     assert p.status == Payment.Status.UNKNOWN
+    assert p.fraud_score == 0
+    assert p.fraud_decision == "APPROVE"
     assert balance(account) == Decimal("250000.00")
     retry = pay(customer, account, old_beneficiary, merchant="SIM-TIMEOUT", key="timeout-1")
     assert retry.pk == p.pk
@@ -119,6 +128,11 @@ def test_gateway_timeout_is_unknown_not_success_and_retry_does_not_debit(custome
     assert transaction_record.transaction_status == Transaction.Status.UNKNOWN
     assert transaction_record.processed_at is not None
     assert transaction_record.processing_time_ms is not None
+    client.force_login(customer)
+    detail = client.get(reverse("payments:detail", kwargs={"public_ref": p.public_ref}))
+    history = client.get(reverse("transaction-history"))
+    assert b"The simulator timed out" in detail.content
+    assert b">0</strong>/100" in history.content
 
 
 @pytest.mark.django_db
@@ -336,6 +350,7 @@ def test_registration_creates_customer_and_signs_user_in(client):
     assert account.balance == Decimal("250000.00")
     assert account.ledger_balance == Decimal("250000.00")
     assert account.account_status == BankAccount.AccountStatus.ACTIVE
+    assert account.debit_card_expiry_date > timezone.localdate()
 
     payment_page = client.get(reverse("payments:new"))
     source_field = payment_page.context["form"].fields["source_account"]
@@ -656,7 +671,7 @@ def test_form_offers_project_wide_and_own_beneficiaries(client, customer, other_
 
 
 @pytest.mark.django_db
-def test_authenticated_layout_uses_responsive_workspace_navigation(client, customer):
+def test_authenticated_layout_uses_responsive_workspace_navigation(client, customer, account):
     client.force_login(customer)
 
     response = client.get(reverse("dashboard"))
@@ -667,6 +682,10 @@ def test_authenticated_layout_uses_responsive_workspace_navigation(client, custo
     assert b'href="/payments/fraud/"' not in response.content
     assert b"Balances across your linked accounts" in response.content
     assert b"Balances from your demo accounts" not in response.content
+    assert b"Opened / on file" in response.content
+    assert b"On file since " in response.content
+    assert b"Card valid thru" in response.content
+    assert account.debit_card_expiry_date.strftime("%m/%y").encode() in response.content
 
 
 @pytest.mark.django_db
@@ -694,11 +713,70 @@ def test_post_payment_end_to_end(client, customer, account, old_beneficiary):
     assert "••••ST-1".encode() in review.content
     assert b"Payment route" in review.content
     assert b"Utility Co" in review.content
+    assert b"Fraud score preview" in review.content
+    assert b"0 <small>/ 100</small>" in review.content
+    assert b"R-01" not in review.content
+    assert b"Not evaluated" not in review.content
     response = client.post(reverse("payments:review"), {"confirm": "yes"})
     assert response.status_code == 302
     payment = Payment.objects.get()
     assert response["Location"] == reverse("payments:detail", kwargs={"public_ref": payment.public_ref})
     assert balance(account) == Decimal("249250.00")
+
+
+@pytest.mark.django_db
+def test_payment_review_previews_nonzero_score_and_receipt_records_it(
+    client, customer, account
+):
+    client.force_login(customer)
+    fresh_beneficiary = Beneficiary.objects.create(
+        owner=customer,
+        name="New Payee",
+        destination_ref="T-NEW",
+        created_at=timezone.now() - timedelta(hours=2),
+    )
+    client.post(reverse("payments:new"), {
+        "source_account": account.pk,
+        "beneficiary": fresh_beneficiary.pk,
+        "amount": "500.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "review-score-preview",
+    })
+
+    review = client.get(reverse("payments:review"))
+    assert review.status_code == 200
+    assert b"15 <small>/ 100</small>" in review.content
+    assert b"Current decision <strong>APPROVE</strong>" in review.content
+    assert Payment.objects.count() == 0
+
+    response = client.post(reverse("payments:review"), {"confirm": "yes"})
+    payment = Payment.objects.get()
+    receipt = client.get(response["Location"])
+    assert payment.fraud_score == 15
+    assert b"15 <small>/ 100 risk score</small>" in receipt.content
+
+
+@pytest.mark.django_db
+def test_payment_review_renders_insufficient_funds_error_without_crashing(
+    client, customer, account, old_beneficiary
+):
+    client.force_login(customer)
+    client.post(reverse("payments:new"), {
+        "source_account": account.pk,
+        "beneficiary": old_beneficiary.pk,
+        "amount": "300000.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "insufficient-review",
+    })
+
+    response = client.post(reverse("payments:review"), {"confirm": "yes"})
+
+    assert response.status_code == 200
+    assert b"Insufficient balance for this payment." in response.content
+    assert b"300000.00" in response.content
+    assert b"Fraud score preview" in response.content
+    assert Payment.objects.count() == 0
+    assert balance(account) == Decimal("250000.00")
 
 
 @pytest.mark.django_db
@@ -744,8 +822,33 @@ def test_detail_page_shows_risk_and_ledger(client, customer, account, old_benefi
     assert response.status_code == 200
     assert b"Risk assessment" in response.content
     assert b'aria-valuenow="0"' in response.content
+    assert b"0 <small>/ 100 risk score</small>" in response.content
+    assert b"R-01" not in response.content
+    assert b"Rule-by-rule analysis" not in response.content
+    assert b"Not evaluated" not in response.content
     assert b"Processing timeline" in response.content
     assert b"-500.00" in response.content
+
+
+@pytest.mark.django_db
+def test_detail_preserves_triggered_labels_for_legacy_rule_records(
+    client, customer, account, old_beneficiary
+):
+    payment = pay(customer, account, old_beneficiary)
+    payment.fraud_reasons = [{
+        "rule_id": "R-01",
+        "points": 30,
+        "explanation": "Legacy stored triggered rule.",
+    }]
+    payment.save(update_fields=["fraud_reasons"])
+    client.force_login(customer)
+
+    response = client.get(reverse("payments:detail", kwargs={"public_ref": payment.public_ref}))
+
+    assert response.status_code == 200
+    assert b"Risk assessment" in response.content
+    assert b"R-01" not in response.content
+    assert b"Legacy record:" not in response.content
 
 
 @pytest.mark.django_db
@@ -805,6 +908,12 @@ def test_fraud_console_requires_analyst_role_and_audits_case_updates(
     response = client.get(reverse("payments:fraud-center"))
     assert response.status_code == 200
     assert b"Fraud intelligence" in response.content
+    case_detail = client.get(
+        reverse("payments:fraud-case", kwargs={"case_id": case.pk})
+    )
+    assert case_detail.status_code == 200
+    assert b"Rule-by-rule analysis" in case_detail.content
+    assert b"R-01" in case_detail.content
 
     response = client.post(
         reverse("payments:fraud-case", kwargs={"case_id": case.pk}),

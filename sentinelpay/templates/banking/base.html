@@ -42,13 +42,9 @@
 
                 <div class="nav-user">
 
-                    <span class="avatar">
-                        {{ account_display_name|default:user.get_username|slice:":1"|upper }}
-                    </span>
+                    <span class="avatar">{{ account_display_name|default:user.get_username|slice:":1"|upper }}</span>
 
-                    <span class="nav-username">
-                        {{ account_display_name|default:user.get_username }}
-                    </span>
+                    <span class="nav-username">{{ account_display_name|default:user.get_username }}</span>
 
                 </div>
 

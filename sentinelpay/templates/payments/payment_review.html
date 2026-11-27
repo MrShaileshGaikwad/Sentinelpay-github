@@ -29,6 +29,12 @@
       </div>
       <small>No fee or separate per-payment limit is configured for this simulator.</small>
     </div>
+    <section class="risk-assessment" aria-labelledby="risk-preview-heading">
+      <h2 class="detail-heading" id="risk-preview-heading">Fraud score preview</h2>
+      <p class="risk-score">{{ risk_preview.score }} <small>/ 100</small></p>
+      <p class="risk-decision">Current decision <strong>{{ risk_preview.decision }}</strong> · {{ risk_preview.band }}</p>
+      <p class="section-caption">Estimate based on activity recorded now. The final score is recorded when you confirm and may change if activity changes.</p>
+    </section>
     <div class="transfer-route" aria-label="Payment route">
       <div class="route-stop"><span>From account</span><strong>{{ source_account.masked_ref }}</strong></div>
       <span class="route-connector" aria-hidden="true">→</span>

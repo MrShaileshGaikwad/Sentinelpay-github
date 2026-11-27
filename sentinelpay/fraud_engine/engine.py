@@ -28,14 +28,14 @@ STEP_UP_AT = 30
 @dataclass(frozen=True)
 class PaymentContext:
     amount: Decimal
-    customer_avg_amount_30d: Decimal
+    source_account_avg_amount_30d: Decimal
     payments_last_hour: int
     failed_attempts_last_hour: int
     beneficiary_added_at: datetime | None
     payment_time: datetime
-    is_new_device: bool
-    ip_country: str
-    home_country: str
+    is_new_device: bool | None
+    ip_country: str | None
+    home_country: str | None
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,7 @@ class RuleResult:
     triggered: bool
     points: int
     explanation: str
+    evaluated: bool = True
 
 
 @dataclass
@@ -61,54 +62,100 @@ class Evaluation:
 
 def r01_high_amount(ctx: PaymentContext) -> RuleResult:
     hit = ctx.amount >= HIGH_AMOUNT_LIMIT
-    return RuleResult("R-01", hit, 30 if hit else 0,
-                      f"Amount {ctx.amount} is at or above the high-amount limit {HIGH_AMOUNT_LIMIT}.")
+    explanation = (
+        f"Amount {ctx.amount} meets or exceeds the high-amount limit {HIGH_AMOUNT_LIMIT}."
+        if hit else
+        f"Amount {ctx.amount} is below the high-amount limit {HIGH_AMOUNT_LIMIT}."
+    )
+    return RuleResult("R-01", hit, 30 if hit else 0, explanation)
 
 
 def r02_amount_spike(ctx: PaymentContext) -> RuleResult:
-    if ctx.customer_avg_amount_30d <= 0:
-        return RuleResult("R-02", False, 0, "No 30-day successful history; rule skipped.")
-    ratio = ctx.amount / ctx.customer_avg_amount_30d
+    if ctx.source_account_avg_amount_30d <= 0:
+        return RuleResult(
+            "R-02", False, 0,
+            "Not evaluated: no successful source-account payments in the last 30 days.",
+            evaluated=False,
+        )
+    ratio = ctx.amount / ctx.source_account_avg_amount_30d
     hit = ratio >= AMOUNT_RATIO_LIMIT
-    return RuleResult("R-02", hit, 20 if hit else 0,
-                      f"Amount is {ratio:.1f}x the 30-day average (limit {AMOUNT_RATIO_LIMIT}x).")
+    explanation = (
+        f"Amount is {ratio:.1f}x the successful source-account 30-day average "
+        f"(trigger at {AMOUNT_RATIO_LIMIT}x)."
+    )
+    return RuleResult("R-02", hit, 20 if hit else 0, explanation)
 
 
 def r03_velocity(ctx: PaymentContext) -> RuleResult:
     hit = ctx.payments_last_hour >= VELOCITY_LIMIT_PER_HOUR
-    return RuleResult("R-03", hit, 15 if hit else 0,
-                      f"{ctx.payments_last_hour} payments in the last hour (limit {VELOCITY_LIMIT_PER_HOUR}).")
+    explanation = (
+        f"{ctx.payments_last_hour} earlier payment attempts in the last hour "
+        f"(trigger at {VELOCITY_LIMIT_PER_HOUR})."
+    )
+    return RuleResult("R-03", hit, 15 if hit else 0, explanation)
 
 
 def r04_failed_attempts(ctx: PaymentContext) -> RuleResult:
     hit = ctx.failed_attempts_last_hour >= FAILED_ATTEMPTS_LIMIT
-    return RuleResult("R-04", hit, 20 if hit else 0,
-                      f"{ctx.failed_attempts_last_hour} failed or rejected attempts in the last hour.")
+    explanation = (
+        f"{ctx.failed_attempts_last_hour} failed or rejected attempts in the last hour "
+        f"(trigger at {FAILED_ATTEMPTS_LIMIT})."
+    )
+    return RuleResult("R-04", hit, 20 if hit else 0, explanation)
 
 
 def r05_new_beneficiary(ctx: PaymentContext) -> RuleResult:
     if ctx.beneficiary_added_at is None:
-        return RuleResult("R-05", False, 0, "No beneficiary linked to this payment.")
+        return RuleResult(
+            "R-05", False, 0, "Not evaluated: no beneficiary is linked to this payment.",
+            evaluated=False,
+        )
     age_hours = (ctx.payment_time - ctx.beneficiary_added_at).total_seconds() / 3600
     hit = 0 <= age_hours < NEW_BENEFICIARY_WINDOW_HOURS
-    return RuleResult("R-05", hit, 15 if hit else 0, f"Beneficiary was added {age_hours:.1f} hours ago.")
+    explanation = (
+        f"Beneficiary was added {age_hours:.1f} hours ago "
+        f"(new-beneficiary window: less than {NEW_BENEFICIARY_WINDOW_HOURS} hours)."
+    )
+    return RuleResult("R-05", hit, 15 if hit else 0, explanation)
 
 
 def r06_night_time(ctx: PaymentContext) -> RuleResult:
     hit = NIGHT_START_HOUR <= ctx.payment_time.hour <= NIGHT_END_HOUR
-    return RuleResult("R-06", hit, 10 if hit else 0,
-                      f"Payment initiated at {ctx.payment_time:%H:%M}, within the unusual-hours window.")
+    explanation = (
+        f"Payment time {ctx.payment_time:%H:%M} is within the unusual-hours window."
+        if hit else
+        f"Payment time {ctx.payment_time:%H:%M} is outside the unusual-hours window."
+    )
+    return RuleResult("R-06", hit, 10 if hit else 0, explanation)
 
 
 def r07_new_device(ctx: PaymentContext) -> RuleResult:
-    return RuleResult("R-07", ctx.is_new_device, 15 if ctx.is_new_device else 0,
-                      "Payment from a device not previously seen for this customer.")
+    if ctx.is_new_device is None:
+        return RuleResult(
+            "R-07", False, 0, "Not evaluated: device information is not collected.",
+            evaluated=False,
+        )
+    explanation = (
+        "Payment is from a device not previously seen for this customer."
+        if ctx.is_new_device else
+        "Payment is from a device previously seen for this customer."
+    )
+    return RuleResult("R-07", ctx.is_new_device, 15 if ctx.is_new_device else 0, explanation)
 
 
 def r08_foreign_ip(ctx: PaymentContext) -> RuleResult:
+    if ctx.ip_country is None or ctx.home_country is None:
+        return RuleResult(
+            "R-08", False, 0, "Not evaluated: IP-country information is not collected.",
+            evaluated=False,
+        )
     hit = ctx.ip_country != ctx.home_country
-    return RuleResult("R-08", hit, 15 if hit else 0,
-                      f"Request IP country {ctx.ip_country} differs from home country {ctx.home_country}.")
+    explanation = (
+        f"Request IP country {ctx.ip_country} differs from home country {ctx.home_country}."
+        if hit else
+        f"Request IP country {ctx.ip_country} matches home country {ctx.home_country}."
+    )
+    return RuleResult("R-08", hit, 15 if hit else 0, explanation)
 
 
 RULES: list[Callable[[PaymentContext], RuleResult]] = [

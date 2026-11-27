@@ -1,4 +1,6 @@
 """Customer-facing banking data: accounts and beneficiaries. All values are synthetic."""
+from calendar import monthrange
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,6 +16,12 @@ def generate_customer_number():
 
 def generate_account_ref():
     return f"SYN-ACC-{uuid4().hex[:16].upper()}"
+
+
+def default_debit_card_expiry_date():
+    today = timezone.localdate()
+    expiry_year = today.year + 4
+    return date(expiry_year, today.month, monthrange(expiry_year, today.month)[1])
 
 
 class Customer(models.Model):
@@ -114,6 +122,7 @@ class BankAccount(models.Model):
         max_length=20, choices=AccountStatus.choices, default=AccountStatus.ACTIVE
     )
     opened_at = models.DateTimeField(null=True, blank=True)
+    debit_card_expiry_date = models.DateField(default=default_debit_card_expiry_date)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

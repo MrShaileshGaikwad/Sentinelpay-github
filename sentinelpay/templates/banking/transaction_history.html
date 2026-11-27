@@ -28,6 +28,7 @@
             <th scope="col">Account</th>
             <th scope="col" class="text-end">Amount</th>
             <th scope="col">Status</th>
+            <th scope="col">Fraud score</th>
             <th scope="col"><span class="visually-hidden">Details</span></th>
           </tr>
         </thead>
@@ -42,11 +43,24 @@
             <td>{{ item.created_at|date:"d M Y · H:i" }}</td>
             <td>{{ item.account.masked_ref }}</td>
             <td class="text-end amount-cell">{{ item.amount|floatformat:2 }} {{ item.currency }}</td>
-            <td><span class="status-pill {% if item.transaction_status == 'SUCCEEDED' %}status-succeeded{% elif item.transaction_status == 'FAILED' or item.transaction_status == 'REJECTED' %}status-failed{% elif item.transaction_status == 'HELD_FOR_REVIEW' or item.transaction_status == 'PENDING' %}status-held{% elif item.transaction_status == 'UNKNOWN' %}status-unknown{% endif %}">{{ item.get_transaction_status_display }}</span></td>
+            <td>
+              <span class="status-pill {% if item.transaction_status == 'SUCCEEDED' %}status-succeeded{% elif item.transaction_status == 'FAILED' or item.transaction_status == 'REJECTED' %}status-failed{% elif item.transaction_status == 'HELD_FOR_REVIEW' or item.transaction_status == 'PENDING' %}status-held{% elif item.transaction_status == 'UNKNOWN' %}status-unknown{% endif %}">{{ item.get_transaction_status_display }}</span>
+              {% if item.transaction_status == 'UNKNOWN' %}
+                <div class="merchant-sub">Gateway timed out · no final outcome</div>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.payment %}
+                <strong>{{ item.payment.fraud_score|default_if_none:"—" }}</strong>{% if item.payment.fraud_score != None %}/100{% endif %}
+                {% if item.payment.fraud_decision %}<div class="merchant-sub">{{ item.payment.fraud_decision }}</div>{% endif %}
+              {% else %}
+                <span class="merchant-sub">Not recorded</span>
+              {% endif %}
+            </td>
             <td class="text-end">{% if item.payment_id %}<a class="payment-view" href="{% url 'payments:detail' public_ref=item.payment.public_ref %}">Receipt <span aria-hidden="true">→</span></a>{% else %}<span class="merchant-sub">Imported history</span>{% endif %}</td>
           </tr>
         {% empty %}
-          <tr><td class="empty-state" colspan="7">No transactions are linked to your accounts yet.</td></tr>
+          <tr><td class="empty-state" colspan="8">No transactions are linked to your accounts yet.</td></tr>
         {% endfor %}
         </tbody>
       </table>
