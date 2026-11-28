@@ -46,27 +46,6 @@
         <p class="case-notice">This payment was referred to the fraud review queue. No debit was posted.</p>
       {% endif %}
     </section>
-    <section class="panel detail-panel timeline-panel receipt-card receipt-wide">
-      <div class="section-heading">
-        <div>
-          <h2 class="detail-heading">Processing timeline</h2>
-          <p class="section-caption">Recorded backend events · sequence {{ timeline_duration_ms }} ms · replayed for review</p>
-        </div>
-      </div>
-      <ol class="event-timeline" aria-label="Recorded payment processing events">
-        {% for event in timeline %}
-          <li class="event-timeline-item">
-            <span class="event-marker" aria-hidden="true"></span>
-            <div class="event-content">
-              <strong>{{ event.metadata.stage|default:event.action }}</strong>
-              <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d M Y · H:i:s" }}</time>
-            </div>
-          </li>
-        {% empty %}
-          <li class="empty-state">No processing events have been recorded.</li>
-        {% endfor %}
-      </ol>
-    </section>
     <section class="panel detail-panel receipt-card receipt-wide">
       <h2 class="detail-heading">Ledger activity</h2>
       {% for e in ledger_entries %}

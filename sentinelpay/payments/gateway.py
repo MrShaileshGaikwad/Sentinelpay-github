@@ -15,12 +15,16 @@ class GatewayOutcome(Enum):
     ERROR = "ERROR"
 
 
+SIMULATED_BANK_TRANSFER_CODE = "SIM-BANK-TRANSFER"
+
+
 # merchant_code -> (display name, outcome the simulator returns)
 SIMULATOR_MERCHANTS = {
     "SIM-GROCERY": ("Sandbox Grocery Store", GatewayOutcome.SUCCESS),
     "SIM-DECLINE": ("Sandbox Declining Merchant", GatewayOutcome.DECLINED),
     "SIM-TIMEOUT": ("Sandbox Slow Merchant", GatewayOutcome.TIMEOUT),
     "SIM-ERROR": ("Sandbox Faulty Merchant", GatewayOutcome.ERROR),
+    SIMULATED_BANK_TRANSFER_CODE: ("Bank Transfer", GatewayOutcome.SUCCESS),
 }
 
 

@@ -11,6 +11,22 @@ urlpatterns = [
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("", banking_views.dashboard, name="dashboard"),
     path("profile/", banking_views.customer_profile, name="customer-profile"),
+    path("beneficiaries/", banking_views.beneficiary_list, name="beneficiary-list"),
+    path(
+        "beneficiaries/add/",
+        banking_views.beneficiary_create,
+        name="beneficiary-create",
+    ),
+    path(
+        "beneficiaries/<int:beneficiary_id>/edit/",
+        banking_views.beneficiary_edit,
+        name="beneficiary-edit",
+    ),
+    path(
+        "beneficiaries/<int:beneficiary_id>/remove/",
+        banking_views.beneficiary_delete,
+        name="beneficiary-delete",
+    ),
     path("transactions/", banking_views.transaction_history, name="transaction-history"),
     path(
         "api/transactions/recent/",

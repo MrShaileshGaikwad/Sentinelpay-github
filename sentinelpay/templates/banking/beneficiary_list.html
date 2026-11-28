@@ -1,0 +1,51 @@
+{% extends "banking/base.html" %}
+{% block title %}Beneficiaries · SentinelPay{% endblock %}
+{% block content %}
+<section class="beneficiary-page">
+  <header class="page-heading beneficiary-page-heading">
+    <div>
+      <p class="eyebrow">Saved recipients</p>
+      <h1 class="page-title">Beneficiaries</h1>
+      <p class="page-subtitle">Manage the bank accounts saved to your profile. Account numbers are encrypted and masked.</p>
+    </div>
+    <a class="btn btn-primary" href="{% url 'beneficiary-create' %}">Add new beneficiary</a>
+  </header>
+
+  {% if beneficiaries %}
+    <div class="beneficiary-grid">
+      {% for beneficiary in beneficiaries %}
+        <article class="panel beneficiary-card">
+          <div class="beneficiary-card-heading">
+            <div>
+              <p class="beneficiary-nickname">{{ beneficiary.nickname|default:"Saved beneficiary" }}</p>
+              <h2>{{ beneficiary.name }}</h2>
+            </div>
+            <span class="beneficiary-status">{{ beneficiary.get_verification_status_display }}</span>
+          </div>
+          <dl class="beneficiary-details">
+            <div><dt>Bank</dt><dd>{{ beneficiary.bank_name|default:"Not provided" }}</dd></div>
+            <div><dt>Account</dt><dd>{{ beneficiary.masked_destination }}</dd></div>
+            <div><dt>IFSC</dt><dd>{{ beneficiary.bank_code|default:"Not provided" }}</dd></div>
+            {% if beneficiary.account_type %}
+              <div><dt>Account type</dt><dd>{{ beneficiary.get_account_type_display }}</dd></div>
+            {% endif %}
+          </dl>
+          <div class="beneficiary-card-actions">
+            <a class="btn-outline-soft" href="{% url 'beneficiary-edit' beneficiary.pk %}">Edit</a>
+            <form method="post" action="{% url 'beneficiary-delete' beneficiary.pk %}">
+              {% csrf_token %}
+              <button class="btn-outline-soft beneficiary-remove-button" type="submit" onclick="return confirm('Remove this beneficiary from your active list?')">Remove</button>
+            </form>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel empty-state beneficiary-empty-state">
+      <h2>No saved beneficiaries yet</h2>
+      <p>Add a bank account to make it available for future payments.</p>
+      <a class="btn btn-primary" href="{% url 'beneficiary-create' %}">Add a beneficiary</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

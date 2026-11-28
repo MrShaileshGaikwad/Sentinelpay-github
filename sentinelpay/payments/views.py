@@ -1,4 +1,5 @@
 import csv
+import secrets
 import uuid
 
 from django.contrib import messages
@@ -10,8 +11,10 @@ from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 
 from audit.models import AuditEvent
+from banking.models import Beneficiary
 from banking.permissions import user_can_review_fraud
 
 from .forms import (
@@ -26,7 +29,6 @@ from .services import (
     InsufficientFunds,
     PaymentError,
     create_payment,
-    evaluate_payment_risk,
 )
 
 CASE_TRANSITIONS = {
@@ -65,41 +67,110 @@ def _filtered_payments(request, queryset, form_class=PaymentFilterForm):
     return form, queryset
 
 
-def _payment_timeline(payment):
-    events = list(AuditEvent.objects.filter(
-        object_type="Payment", object_id=str(payment.pk)
-    ).order_by("created_at", "pk"))
-    elapsed_ms = (
-        max(0, int((events[-1].created_at - events[0].created_at).total_seconds() * 1000))
-        if len(events) > 1 else 0
-    )
-    return events, elapsed_ms
-
-
 @login_required
+@never_cache
 def payment_create(request):
     if request.method == "POST":
         form = PaymentForm(request.POST, user=request.user)
         if form.is_valid():
             data = form.cleaned_data
+            if data["recipient_method"] == "manual":
+                request.session.pop("payment_review", None)
+                review_token = uuid.uuid4().hex
+                request.session["manual_payment_review"] = review_token
+                return render(request, "payments/payment_review.html", {
+                    "form": form,
+                    "source_account": data["source_account"],
+                    "amount": data["amount"],
+                    "merchant_code": data["merchant_code"],
+                    "manual_bank_entry": True,
+                    "manual_review_token": review_token,
+                    "manual_details": {
+                        "account_holder_name": data["account_holder_name"],
+                        "bank_name": data["bank_name"],
+                        "masked_account_number": f"••••{data['account_number'][-4:]}",
+                        "ifsc_code": data["ifsc_code"],
+                        "account_type": (
+                            dict(form.fields["account_type"].choices).get(
+                                data["account_type"], "Not specified"
+                            )
+                            if data["account_type"]
+                            else "Not specified"
+                        ),
+                    },
+                })
+
+            request.session.pop("manual_payment_review", None)
             request.session["payment_review"] = {
                 "source_account": str(data["source_account"].pk),
                 "beneficiary": str(data["beneficiary"].pk) if data["beneficiary"] else "",
+                "recipient_method": "saved",
                 "amount": str(data["amount"]),
                 "merchant_code": data["merchant_code"],
                 "idempotency_key": data["idempotency_key"],
             }
             return redirect("payments:review")
     else:
-        form = PaymentForm(user=request.user, initial={"idempotency_key": str(uuid.uuid4())})
+        request.session.pop("manual_payment_review", None)
+        initial = {"idempotency_key": str(uuid.uuid4())}
+        requested_beneficiary = request.GET.get("beneficiary", "")
+        if requested_beneficiary:
+            beneficiary = None
+            if requested_beneficiary.isascii() and requested_beneficiary.isdecimal():
+                beneficiary = Beneficiary.objects.filter(
+                    pk=requested_beneficiary,
+                    is_active=True,
+                ).filter(
+                    Q(owner=request.user) | Q(owner__isnull=True)
+                ).first()
+            if beneficiary is None:
+                messages.error(request, "That beneficiary is no longer available.")
+            else:
+                initial["beneficiary"] = beneficiary.pk
+        form = PaymentForm(user=request.user, initial=initial)
     return render(request, "payments/payment_form.html", {"form": form})
 
 
 @login_required
+@never_cache
 def payment_review(request):
+    if request.method == "POST" and request.POST.get("cancel_manual") == "yes":
+        request.session.pop("manual_payment_review", None)
+        messages.info(request, "Manual bank details were discarded.")
+        return redirect("payments:new")
+
+    if request.method == "POST" and request.POST.get("manual_bank_confirmation") == "yes":
+        expected_token = request.session.pop("manual_payment_review", None)
+        submitted_token = request.POST.get("manual_review_token", "")
+        if not expected_token or not secrets.compare_digest(
+            expected_token, submitted_token
+        ):
+            messages.error(request, "This manual bank-details review has expired. Please start again.")
+        else:
+            messages.warning(
+                request,
+                "Manual bank details were validated but cannot be processed: no bank-payment provider is configured. No payment was created and no funds were moved.",
+            )
+        return redirect("payments:new")
+
     draft = request.session.get("payment_review")
     if not draft:
         messages.info(request, "Start a payment to review its details.")
+        return redirect("payments:new")
+    if any(
+        field in draft
+        for field in (
+            "new_beneficiary_name",
+            "new_beneficiary_account",
+            "new_beneficiary_bank_name",
+            "new_beneficiary_nickname",
+        )
+    ):
+        request.session.pop("payment_review", None)
+        messages.warning(
+            request,
+            "An older payment draft contained recipient details. It was discarded; please start again.",
+        )
         return redirect("payments:new")
     if request.method == "POST" and request.POST.get("cancel") == "yes":
         request.session.pop("payment_review", None)
@@ -137,19 +208,12 @@ def payment_review(request):
             request.session.pop("payment_review", None)
             return redirect("payments:detail", public_ref=payment.public_ref)
 
-    risk_preview = evaluate_payment_risk(
-        customer=request.user,
-        account=review_data["source_account"],
-        beneficiary=review_data["beneficiary"],
-        amount=review_data["amount"],
-    )
     return render(request, "payments/payment_review.html", {
         "form": form,
         "source_account": review_data["source_account"],
         "beneficiary": review_data["beneficiary"],
         "amount": review_data["amount"],
         "merchant_code": review_data["merchant_code"],
-        "risk_preview": risk_preview,
     })
 
 
@@ -162,13 +226,10 @@ def payment_detail(request, public_ref):
         public_ref=public_ref,
         customer=request.user,
     )
-    timeline, timeline_duration_ms = _payment_timeline(payment)
     return render(request, "payments/payment_detail.html", {
         "payment": payment,
         "ledger_entries": payment.ledger_entries.select_related("account").all(),
         "fraud_case": FraudCase.objects.filter(payment=payment).first(),
-        "timeline": timeline,
-        "timeline_duration_ms": timeline_duration_ms,
     })
 
 
@@ -274,7 +335,6 @@ def fraud_case_detail(request, case_id):
         ),
         pk=case_id,
     )
-    payment_timeline, timeline_duration_ms = _payment_timeline(fraud_case.payment)
     form = FraudCaseUpdateForm(request.POST or None, initial={"status": fraud_case.status})
     if request.method == "POST" and form.is_valid():
         new_status = form.cleaned_data["status"]
@@ -309,8 +369,6 @@ def fraud_case_detail(request, case_id):
         "fraud_case": fraud_case,
         "form": form,
         "payment": fraud_case.payment,
-        "payment_timeline": payment_timeline,
-        "timeline_duration_ms": timeline_duration_ms,
         "case_history": AuditEvent.objects.filter(
             object_type="FraudCase", object_id=str(fraud_case.pk)
         ).order_by("-created_at", "-pk"),

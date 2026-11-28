@@ -2565,6 +2565,86 @@ label {
     line-height: 1.5;
 }
 
+.payment-page .recipient-method-field {
+    min-width: 0;
+    margin: 0 0 20px;
+    padding: 14px 16px;
+    border: 1px solid var(--sp-border);
+    border-radius: 10px;
+}
+
+.payment-page .recipient-method-field legend {
+    padding: 0 6px;
+    color: #34445e;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.payment-page .recipient-method-field ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.payment-page .recipient-method-field li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--sp-text);
+    font-size: 13px;
+}
+
+.payment-page .recipient-method-field input {
+    accent-color: var(--sp-primary);
+}
+
+.payment-page .recipient-panel[hidden] {
+    display: none;
+}
+
+.payment-page .manual-bank-panel {
+    margin-bottom: 20px;
+    padding: 18px;
+    border: 1px solid var(--sp-border);
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.payment-page .manual-bank-panel h2 {
+    margin: 0;
+    color: var(--sp-text);
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.payment-page .manual-bank-panel > .field-help {
+    margin-bottom: 14px;
+}
+
+.payment-page .manual-bank-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+}
+
+.payment-page .manual-bank-fields .form-field {
+    margin-bottom: 12px;
+}
+
+.payment-page .manual-payment-warning {
+    margin: 0;
+    padding: 16px;
+    border: 1px solid #f1d59b;
+    border-radius: 10px;
+    background: #fff8e8;
+    color: #744210;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
 .payment-page .field-error {
     margin: 6px 0 0;
 }
@@ -3378,6 +3458,10 @@ label {
 
 @media (max-width: 650px) {
 
+    .payment-page .manual-bank-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .payment-page .review-panel {
         gap: 16px;
     }
@@ -3439,6 +3523,16 @@ label {
 
     .receipt-card .event-content time {
         white-space: normal;
+    }
+
+    .receipt-card .ledger-row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .receipt-card .ledger-row strong {
+        text-align: left;
     }
 
     .payment-page .payment-steps {
@@ -3623,4 +3717,470 @@ label {
         scroll-behavior: auto !important;
     }
 
+}
+
+
+/* =========================================================
+   24. ACCOUNT CARD DETAILS AND TRANSACTION FILTERS
+   ========================================================= */
+
+.account-card-modern {
+    min-height: 0;
+    padding: clamp(20px, 3vw, 30px);
+    border: 1px solid rgba(212, 175, 55, 0.22);
+    background:
+        radial-gradient(ellipse at 92% 8%, rgba(212, 175, 55, 0.18), transparent 34%),
+        linear-gradient(145deg, #0b1428 0%, #14264a 58%, #1b2b4d 100%);
+}
+
+.account-card-modern::before {
+    background: rgba(212, 175, 55, 0.1);
+}
+
+.account-label {
+    font-size: 19px;
+    letter-spacing: 0.01em;
+}
+
+.account-status-dot.is-inactive {
+    background: #fbbf24;
+}
+
+.account-chip {
+    position: relative;
+    flex: 0 0 48px;
+    width: 48px;
+    height: 36px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: linear-gradient(135deg, #f8df91, #c99b33 72%, #a67c22);
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.55), 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.account-chip span:not(.chip-contact) {
+    display: none;
+}
+
+.account-chip .chip-contact {
+    position: absolute;
+    inset: 5px 9px;
+    width: auto;
+    height: auto;
+    border: 1px solid rgba(79, 57, 14, 0.6);
+    border-radius: 5px;
+    background:
+        linear-gradient(90deg, transparent 47%, rgba(79, 57, 14, 0.55) 48%, rgba(79, 57, 14, 0.55) 52%, transparent 53%),
+        linear-gradient(0deg, transparent 46%, rgba(79, 57, 14, 0.55) 47%, rgba(79, 57, 14, 0.55) 53%, transparent 54%),
+        rgba(255, 235, 171, 0.28);
+}
+
+.account-balance-block {
+    margin-top: 30px;
+}
+
+.account-balance {
+    font-size: clamp(27px, 4vw, 35px);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.035em;
+}
+
+.account-ledger-balance {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 7px;
+    margin: 8px 0 0;
+    color: #b7c4d9;
+    font-size: 12px;
+}
+
+.account-ledger-balance strong {
+    color: #e7edf7;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.account-number-block {
+    margin-top: 22px;
+}
+
+.account-ref-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-top: 5px;
+}
+
+.account-ref {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: clamp(14px, 2vw, 16px);
+    letter-spacing: 0.1em;
+}
+
+.account-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.account-card-action {
+    min-height: 32px;
+    padding: 5px 10px;
+    border: 1px solid rgba(226, 232, 240, 0.3);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.account-card-action:hover,
+.account-card-action:focus-visible {
+    border-color: #e7c56b;
+    background: rgba(212, 175, 55, 0.16);
+    outline: none;
+}
+
+.account-card-feedback {
+    min-height: 16px;
+    margin: 5px 0 0;
+    color: #f2d788;
+    font-size: 11px;
+}
+
+.account-card-footer {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 14px 18px;
+    margin-top: 14px;
+    padding-top: 14px;
+}
+
+.account-card-footer span {
+    color: #aab8cf;
+}
+
+.account-card-footer strong {
+    overflow-wrap: anywhere;
+    color: #f1f5f9;
+    line-height: 1.4;
+}
+
+.transaction-filter-panel {
+    margin-bottom: 18px;
+    padding: 20px;
+    border: 1px solid var(--sp-border);
+    border-radius: var(--radius-md);
+    background: var(--sp-surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.transaction-filter-grid {
+    display: grid;
+    grid-template-columns: minmax(145px, 0.9fr) minmax(150px, 0.9fr) minmax(175px, 1fr) minmax(220px, 1.5fr);
+    gap: 14px;
+    align-items: end;
+}
+
+.transaction-filter-grid .filter-field,
+.transaction-custom-dates .filter-field {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.transaction-filter-grid label,
+.transaction-custom-dates label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--sp-text);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.transaction-filter-grid input,
+.transaction-filter-grid select,
+.transaction-custom-dates input {
+    min-height: 42px;
+    margin: 0;
+    padding: 9px 11px;
+    border: 1px solid var(--sp-border-dark);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--sp-text);
+    font-size: 13px;
+}
+
+.transaction-filter-grid input:focus,
+.transaction-filter-grid select:focus,
+.transaction-custom-dates input:focus {
+    border-color: var(--sp-primary);
+    outline: 3px solid rgba(20, 184, 166, 0.16);
+}
+
+.transaction-custom-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
+}
+
+.transaction-custom-dates[hidden] {
+    display: none;
+}
+
+.transaction-filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.transaction-filter-actions .btn,
+.transaction-filter-actions .btn-outline-soft {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.transaction-filter-panel .filter-errors,
+.transaction-custom-dates .errorlist {
+    margin: 8px 0 0;
+    color: var(--sp-danger);
+    font-size: 12px;
+}
+
+@media (max-width: 900px) {
+    .transaction-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .accounts-dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .account-card-modern {
+        padding: 20px;
+    }
+
+    .account-ref-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .transaction-filter-panel {
+        padding: 16px;
+    }
+
+    .transaction-filter-grid,
+    .transaction-custom-dates {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .transaction-filter-actions > * {
+        flex: 1 1 145px;
+        text-align: center;
+    }
+}
+
+.beneficiary-page {
+    width: min(100%, 1120px);
+    margin: 0 auto;
+}
+
+.beneficiary-page-heading {
+    align-items: center;
+    gap: 20px;
+}
+
+.beneficiary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.beneficiary-card {
+    min-width: 0;
+    padding: 22px;
+}
+
+.beneficiary-card-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.beneficiary-card-heading h2 {
+    margin: 3px 0 0;
+    color: var(--sp-text);
+    font-size: 18px;
+}
+
+.beneficiary-nickname {
+    margin: 0;
+    color: var(--sp-muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.beneficiary-status {
+    flex: 0 0 auto;
+    padding: 6px 9px;
+    border-radius: 999px;
+    background: #fff6df;
+    color: #825c0b;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.beneficiary-details {
+    display: grid;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.beneficiary-details > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--sp-border);
+    padding-bottom: 10px;
+}
+
+.beneficiary-details dt {
+    color: var(--sp-muted);
+    font-size: 12px;
+}
+
+.beneficiary-details dd {
+    margin: 0;
+    color: var(--sp-text);
+    font-size: 13px;
+    font-weight: 650;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.beneficiary-card-actions,
+.beneficiary-card-actions form,
+.beneficiary-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.beneficiary-remove-button {
+    color: var(--sp-danger);
+}
+
+.beneficiary-empty-state {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    padding: 28px;
+}
+
+.beneficiary-empty-state h2,
+.beneficiary-empty-state p {
+    margin: 0;
+}
+
+.beneficiary-form-page .form-panel {
+    padding: 28px;
+}
+
+.beneficiary-form-page .form-field {
+    min-width: 0;
+    margin-bottom: 18px;
+}
+
+.beneficiary-form-page .form-field label {
+    display: block;
+    margin-bottom: 7px;
+    color: #34445e;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.beneficiary-form-page .form-field input,
+.beneficiary-form-page .form-field select {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 13px;
+    border: 1px solid #d5e0ef;
+    border-radius: 9px;
+    background: #f8fafc;
+    color: var(--sp-text);
+    font: inherit;
+}
+
+.beneficiary-form-page .form-field input:focus,
+.beneficiary-form-page .form-field select:focus,
+.beneficiary-search:focus {
+    border-color: var(--sp-primary);
+    outline: 3px solid rgba(20, 184, 166, 0.16);
+}
+
+.beneficiary-form-page .field-help {
+    margin-top: 6px;
+    color: var(--sp-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.beneficiary-form-page .field-error {
+    margin-top: 6px;
+    color: var(--sp-danger);
+    font-size: 12px;
+}
+
+.beneficiary-search {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--sp-border-dark);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--sp-text);
+    font: inherit;
+}
+
+.beneficiary-actions {
+    margin-top: 14px;
+}
+
+.beneficiary-manage-link {
+    color: var(--sp-primary-dark);
+    font-size: 13px;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.beneficiary-manage-link:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 700px) {
+    .beneficiary-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .beneficiary-page-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .beneficiary-form-page .form-panel {
+        padding: 18px;
+    }
 }

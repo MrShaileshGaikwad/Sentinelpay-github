@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from django import forms
@@ -5,14 +6,25 @@ from django.db.models import Q
 
 from banking.models import BankAccount, Beneficiary
 
-from .gateway import SIMULATOR_MERCHANTS
+from .gateway import SIMULATED_BANK_TRANSFER_CODE, SIMULATOR_MERCHANTS
 from .models import FraudCase, Payment
 
 
 class BeneficiaryChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, obj):
-        label = str(obj)
-        return f"{label} (Project-wide)" if obj.owner_id is None else label
+        if not obj.has_bank_account:
+            label = str(obj)
+            return f"{label} (Project-wide)" if obj.owner_id is None else label
+        name = obj.nickname or obj.name
+        bank = obj.bank_name or "Merchant"
+        label = f"{name} · {bank} · {obj.masked_destination}"
+        if obj.bank_code:
+            label += f" · {obj.bank_code}"
+        if obj.has_bank_account:
+            label += f" · {obj.get_verification_status_display()}"
+        if obj.owner_id is None:
+            label += " · Project-wide"
+        return label
 
 
 class BankAccountChoiceField(forms.ModelChoiceField):
@@ -24,20 +36,85 @@ class BankAccountChoiceField(forms.ModelChoiceField):
 
 
 class PaymentForm(forms.Form):
+    recipient_method = forms.ChoiceField(
+        choices=[
+            ("saved", "Use a saved beneficiary or merchant"),
+            ("manual", "Enter bank details manually"),
+        ],
+        initial="saved",
+        widget=forms.RadioSelect,
+        label="Payment recipient",
+    )
     source_account = BankAccountChoiceField(queryset=BankAccount.objects.none())
     beneficiary = BeneficiaryChoiceField(
         queryset=Beneficiary.objects.none(),
         required=False,
         help_text="Project-wide beneficiaries are shared across customers; your personal beneficiaries are only visible to you.",
+        widget=forms.Select(attrs={"data-beneficiary-select": "true"}),
     )
-    amount = forms.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"))
+    account_holder_name = forms.CharField(
+        required=False, max_length=150, label="Account holder name"
+    )
+    bank_name = forms.CharField(
+        required=False, max_length=100, label="Bank name"
+    )
+    account_number = forms.CharField(
+        required=False,
+        max_length=18,
+        label="Account number",
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "new-password", "inputmode": "numeric"},
+            render_value=False,
+        ),
+    )
+    confirm_account_number = forms.CharField(
+        required=False,
+        max_length=18,
+        label="Confirm account number",
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "new-password", "inputmode": "numeric"},
+            render_value=False,
+        ),
+    )
+    ifsc_code = forms.CharField(
+        required=False,
+        max_length=11,
+        label="IFSC code",
+        widget=forms.TextInput(
+            attrs={"autocapitalize": "characters", "autocomplete": "off"}
+        ),
+    )
+    account_type = forms.ChoiceField(
+        required=False,
+        label="Account type",
+        choices=[
+            ("", "Select account type"),
+            ("SAVINGS", "Savings"),
+            ("CURRENT", "Current"),
+        ],
+    )
+    amount = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        widget=forms.TextInput(
+            attrs={"inputmode": "decimal", "autocomplete": "off"}
+        ),
+    )
     merchant_code = forms.ChoiceField(
-        choices=[(code, f"{name} ({code})") for code, (name, _) in SIMULATOR_MERCHANTS.items()]
+        choices=[
+            (code, f"{name} ({code})")
+            for code, (name, _) in SIMULATOR_MERCHANTS.items()
+            if code != SIMULATED_BANK_TRANSFER_CODE
+        ]
     )
     idempotency_key = forms.CharField(max_length=64, widget=forms.HiddenInput)
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.is_bound and "recipient_method" not in self.data:
+            self.data = self.data.copy()
+            self.data["recipient_method"] = "saved"
         # Limiting the querysets is the server-side ownership check. A foreign ID fails validation.
         self.fields["source_account"].queryset = user.accounts.filter(
             account_status=BankAccount.AccountStatus.ACTIVE
@@ -57,6 +134,99 @@ class PaymentForm(forms.Form):
                 "No active beneficiaries are available. You can still make a merchant "
                 "payment without selecting one."
             )
+        if (
+            self.is_bound
+            and self.data.get(self.add_prefix("merchant_code"))
+            == SIMULATED_BANK_TRANSFER_CODE
+        ):
+            selected_beneficiary = beneficiaries.filter(
+                pk=self.data.get(self.add_prefix("beneficiary"))
+            ).first()
+            if selected_beneficiary and selected_beneficiary.has_bank_account:
+                self.fields["merchant_code"].choices = [
+                    *self.fields["merchant_code"].choices,
+                    (
+                        SIMULATED_BANK_TRANSFER_CODE,
+                        f"Bank Transfer ({SIMULATED_BANK_TRANSFER_CODE})",
+                    ),
+                ]
+
+    def clean_account_number(self):
+        value = self.cleaned_data.get("account_number", "")
+        if value and not re.fullmatch(r"\d{9,18}", value):
+            raise forms.ValidationError(
+                "Enter an account number containing 9 to 18 digits."
+            )
+        return value
+
+    def clean_confirm_account_number(self):
+        value = self.cleaned_data.get("confirm_account_number", "")
+        if value and not re.fullmatch(r"\d{9,18}", value):
+            raise forms.ValidationError(
+                "Enter an account number containing 9 to 18 digits."
+            )
+        return value
+
+    def clean_ifsc_code(self):
+        value = self.cleaned_data.get("ifsc_code", "").upper()
+        if value and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", value):
+            raise forms.ValidationError(
+                "Enter a valid 11-character Indian IFSC code."
+            )
+        return value
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("recipient_method") == "manual":
+            required_fields = {
+                "account_holder_name": "Enter the account holder's name.",
+                "bank_name": "Enter the bank name.",
+                "account_number": "Enter the account number.",
+                "confirm_account_number": "Confirm the account number.",
+                "ifsc_code": "Enter the IFSC code.",
+            }
+            for field_name, error in required_fields.items():
+                if not cleaned_data.get(field_name) and not self.has_error(field_name):
+                    self.add_error(field_name, error)
+
+            account_number = cleaned_data.get("account_number")
+            confirmation = cleaned_data.get("confirm_account_number")
+            if account_number and confirmation and account_number != confirmation:
+                self.add_error(
+                    "confirm_account_number",
+                    "The account numbers do not match.",
+                )
+            if cleaned_data.get("beneficiary"):
+                self.add_error(
+                    "beneficiary",
+                    "Choose manual bank details or a saved beneficiary, not both.",
+                )
+        elif any(
+            cleaned_data.get(field_name)
+            for field_name in (
+                "account_holder_name",
+                "bank_name",
+                "account_number",
+                "confirm_account_number",
+                "ifsc_code",
+                "account_type",
+            )
+        ):
+            self.add_error(
+                "recipient_method",
+                "Select manual bank details to enter a bank account.",
+            )
+
+        beneficiary = cleaned_data.get("beneficiary")
+        if (
+            cleaned_data.get("recipient_method") == "saved"
+            and beneficiary
+            and beneficiary.has_bank_account
+            and cleaned_data.get("merchant_code")
+        ):
+            cleaned_data["merchant_code"] = SIMULATED_BANK_TRANSFER_CODE
+
+        return cleaned_data
 
 
 class PaymentFilterForm(forms.Form):

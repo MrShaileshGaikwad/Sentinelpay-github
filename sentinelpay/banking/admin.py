@@ -3,8 +3,27 @@ from django.contrib import admin
 from .models import BankAccount, Beneficiary, Customer, Transaction
 
 admin.site.register(BankAccount)
-admin.site.register(Beneficiary)
 admin.site.register(Customer)
+
+
+@admin.register(Beneficiary)
+class BeneficiaryAdmin(admin.ModelAdmin):
+    list_display = (
+        "name",
+        "nickname",
+        "bank_name",
+        "masked_destination",
+        "owner",
+        "verification_status",
+        "is_active",
+    )
+    list_filter = ("verification_status", "is_active", "account_type")
+    search_fields = ("name", "nickname", "bank_name", "bank_code", "owner__username")
+    exclude = (
+        "encrypted_account_number",
+        "account_number_fingerprint",
+        "account_number_last4",
+    )
 
 
 @admin.register(Transaction)

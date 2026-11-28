@@ -7,13 +7,14 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 - Customer sign-in, account overview, masked synthetic account references, and a six-month chart of successful payments based on stored payment records.
 - Public customer registration with username/password authentication, a linked customer profile, and a clearly synthetic savings account with an INR 250,000.00 demo starting balance; no real bank account is opened or linked.
 - Indian-banking-style customer profiles with customer-editable contact details, synthetic customer numbers, explicit unknown KYC/risk states, and account type/status plus separate available and ledger balances.
-- Two-step payment experience: enter details, review the amount and source account, then confirm before server-side validation and screening.
+- User-scoped beneficiary management to add, search, edit, and remove bank recipients. Account numbers are Fernet-encrypted at rest, duplicate-checked with a keyed fingerprint, and masked in the UI. Manually entered accounts remain unverified; they can be used in the isolated demo transfer flow without implying real bank verification.
+- Two-step payment experience: select a saved beneficiary/merchant or enter one-time manual bank details, review, then confirm. Saved merchants and bank beneficiaries use deterministic simulator routes; one-time manual details remain review-only and are not saved.
 - A persistent transaction record for each payment, linked to its source account and optional beneficiary, with the recorded status, risk score, reference, and processing time.
 - Timezone-aware transaction creation/completion timestamps, monotonic processing-duration measurements, and append-only audit events for transaction creation, status transitions, fraud decisions, and processing completion.
 - An authenticated, customer-scoped recent-transactions JSON endpoint and dashboard polling monitor (5-second default; configurable with `TRANSACTION_MONITOR_POLL_INTERVAL_MS`) that reports loading and refresh errors.
 - Explicit payment state machine, deterministic sandbox gateway outcomes, idempotency protection, and synchronized account ledger balances only after a successful simulator response.
 - Eight explainable, deterministic fraud rules with stored scores, decision, triggered reasons, and ruleset version. This is a rules engine, not a trained AI model or calibrated fraud probability.
-- Append-only payment processing events displayed as a transaction timeline.
+- Append-only payment lifecycle and fraud audit events.
 - Staff-only fraud monitoring and case review. Payments held or rejected by fraud policy create a review case; reviewers can assign themselves, update the case status, and record an audited note.
 - Customer-scoped payment history and CSV statement, plus transaction history including clearly labelled imported MyBank activity.
 - Responsive navy-and-teal workspace with account activity visualizations, payment progress and screening timelines, keyboard focus indicators, reduced-motion support, and a print-friendly payment receipt. Charts and risk indicators render persisted backend values.
@@ -33,11 +34,12 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 | Create account | `/register/` | Public; creates a SentinelPay user and customer profile |
 | Account overview | `/` | Current customer's profile, accounts, balances, and payment records |
 | Customer profile | `/profile/` | Authenticated customer can edit their name, email, Indian mobile, date of birth, and address |
-| Payment details and review | `/payments/new/`, `/payments/review/` | Server-validated payment draft, customer-owned account, eligible beneficiaries |
+| Beneficiaries | `/beneficiaries/`, `/beneficiaries/add/` | Authenticated customer can add, edit, and remove personal beneficiaries |
+| Payment details and review | `/payments/new/`, `/payments/review/` | Customer-owned source account, saved merchant or bank beneficiaries, or transient manual bank-detail review |
 | Payment history and statement | `/payments/`, `/payments/statement.csv` | Current customer's persisted payments and ledger debits |
 | Transaction history | `/transactions/` | Current customer's simulator and imported transaction records |
 | Recent transactions API | `/api/transactions/recent/` | Authenticated JSON feed scoped to accounts owned by the signed-in customer |
-| Payment receipt | `/payments/<reference>/` | Current customer's payment, fraud decision, audit timeline, and ledger records |
+| Payment receipt | `/payments/<reference>/` | Current customer's persisted payment, fraud decision, and ledger records |
 | Fraud intelligence and case review | `/payments/fraud/`, `/payments/fraud/cases/<id>/` | Staff or Fraud Analysts group only; persisted transactions, cases, and audit history |
 | Django administration | `/admin/` | Django's built-in administration; access follows Django staff permissions |
 
@@ -47,7 +49,7 @@ The profile stores only details a user supplies. Customer numbers use the `SYN` 
 
 The dashboard polls the recent transaction API every 5 seconds by default. Set `TRANSACTION_MONITOR_POLL_INTERVAL_MS` to another positive millisecond interval to configure it. Transaction processing duration uses a monotonic timer; database timestamps are timezone-aware. Historical rows retain a null duration because old elapsed times cannot be reconstructed. Audit metadata contains lifecycle statuses, fraud score/decision/ruleset, and duration only; it excludes credentials, tokens, and account/payment payloads.
 
-Each developer's SQLite database is local to that machine. Usernames, passwords, admin permissions, profiles, and accounts are database records and are not copied when the source code is copied. An empty payment account selector means the signed-in user has no active account in the currently configured database; demo accounts created by `seed_demo` belong to `demo.customer1` and `demo.customer2`, not to another user.
+Each developer's SQLite database (`db.sqlite3`) is local to that machine and is ignored by Git. Usernames, salted password hashes, admin permissions, profiles, and accounts are database records and are not copied when the source code is copied. Matching source code or `.env` values do not synchronize user records. To share the same user accounts and payment data, both developers must connect to the same authorized database or use the same hosted application; a `127.0.0.1` database address always refers to the current computer.
 
 ## Demonstration fraud policy
 
@@ -78,6 +80,11 @@ py -3.12 -m venv .venv
 pip install -r requirements.txt
 $env:DJANGO_SECRET_KEY = "replace-with-a-local-development-secret"
 $env:DEMO_PASSWORD = "choose-a-12+-character-password"
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+if (-not (Select-String -Path .env -Pattern '^BANK_DETAILS_ENCRYPTION_KEY=' -Quiet)) {
+    $bankKey = python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    Add-Content -Path .env -Value "BANK_DETAILS_ENCRYPTION_KEY=$bankKey"
+}
 python manage.py migrate
 python manage.py seed_demo
 python manage.py runserver
@@ -85,9 +92,37 @@ python manage.py runserver
 
 Open http://127.0.0.1:8000/ and sign in as `demo.customer1` with the password set in `DEMO_PASSWORD`. Keep the terminal open while the server is running. `seed_demo` creates synthetic demo users, customer profiles, accounts, and beneficiaries; it does not reset existing data or change passwords for existing users. Use `python manage.py changepassword <username>` to reset an existing account password. Use `python manage.py createsuperuser` to create an administrator; demo customers are not administrators.
 
+## Login behavior across computers
+
+Sign-in uses Django's built-in `LoginView`, Django's configured password hashers, and server-side sessions. Registration uses `UserCreationForm.set_password`; passwords are stored as hashes, not plaintext. There is no separate authentication API, JWT, frontend local-storage token, or CORS-based login flow. The login page intentionally gives the same error for an unknown username and a wrong password.
+
+The root cause of different login outcomes is usually that the computers are using different local databases: this application defaults to a separate SQLite file per checkout. A user created on one computer does not exist in the other's database. On this checkout, the active connection was SQLite at `sentinelpay/db.sqlite3` and it had no tables before setup, so its schema must be migrated and a user registered or seeded before login can succeed. The friend's database/environment cannot be inspected from this checkout; compare the connection report below on both machines rather than assuming they match.
+
+Run this from each developer's own cloned `sentinelpay` directory:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver 127.0.0.1:8000
+```
+
+Then create the same username and password separately on each local database using **Create an account**. To use the seeded demo account instead, set the same private `DEMO_PASSWORD` in each terminal before running `python manage.py seed_demo`; if a demo user already exists, `seed_demo` does not change its password, so reset it separately with `python manage.py changepassword demo.customer1`.
+
+To confirm which database each running checkout uses without printing passwords, run:
+
+```powershell
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print({'vendor': connection.vendor, 'database': connection.settings_dict['NAME'], 'host': connection.settings_dict.get('HOST')})"
+```
+
+For truly shared users and balances, configure both applications to use the same authorized MySQL server and schema. Set `DB_ENGINE=mysql`, identical `DB_NAME` and `DB_USER`, the same database `DB_HOST` reachable from both computers (not `127.0.0.1` on the second computer), and local-only `DB_PASSWORD` values matching the server account. Apply migrations once after backing up any existing data. Restrict MySQL to a trusted private network and use a least-privilege application account; never commit `.env` or database passwords. Alternatively, run one application against its database and let the other developer access that same application on a trusted network. Django's development server is not for public or production exposure.
+
 Payment source accounts are only shown to their owning user. Signing in with a Django administrator account does not automatically give that account customer bank accounts; use one of the seeded demo customer accounts or link an account in Django administration. The beneficiary selector appears below the source account and lists active personal or project-wide beneficiaries. If none exist, merchant payments can still be made without a beneficiary.
 
 Django reads configuration from process environment variables and the optional, git-ignored `.env` file. To use MySQL, copy `.env.example` to `.env`, set `DB_PASSWORD` to your local MySQL password, and set `DB_NAME` to a new or intentionally selected schema. Keep credentials local and never put them in `.env.example`. Start MySQL Server, then use `python manage.py migrate` and `python manage.py runserver` from the `sentinelpay` directory. MySQL is only used when `DB_ENGINE=mysql`; otherwise SentinelPay continues to use SQLite. Changing the database setting does not copy existing SQLite records; export/import application data separately, and do not load a fixture into populated tables without checking for primary-key conflicts. For a local-only demo, the settings have development defaults; use a unique secret key and `DJANGO_DEBUG=0` before any shared deployment. Configure `DJANGO_ALLOWED_HOSTS` and database environment variables explicitly when needed.
+
+`BANK_DETAILS_ENCRYPTION_KEY` is a persistent Fernet key used to encrypt saved beneficiary account numbers and derive the duplicate-check fingerprint. The local setup command above generates it once into the ignored `.env`; do not regenerate it after saving beneficiaries. Back it up securely and configure the same key wherever the same database is used. Losing or rotating the key without an audited re-encryption procedure makes saved account numbers unavailable. Numeric legacy beneficiary destinations are encrypted by migration 0009, so configure this key before migrating a database containing those records. The keyed fingerprint is not reversible and the full account number is never rendered or written to application logs.
 The MyBank import procedure below is the supported path for importing that existing schema; do not run plain Django migrations against it before preparing the conflicting system tables.
 
 ## Fraud analyst access
@@ -172,6 +207,12 @@ The merchant code selects the simulator response:
 | `SIM-ERROR` | Failure |
 
 Fraud decisions are enforced before the simulator call. Held and rejected payments do not post a ledger debit. Successful payments create one negative ledger entry and reduce the source account balance once.
+
+## Manual bank details and payment-provider limitation
+
+The manual option validates account-holder name, bank, a 9–18 digit account number, confirmation, and an 11-character Indian IFSC code; account type is optional. Account number inputs use password widgets and are not re-rendered after validation errors. The review shows only the final four digits. Manual details are not put in a session, database row, audit event, simulator request, or application log. An expiring, one-use review token contains no bank data.
+
+The current `SimulatedGateway` accepts a merchant code and returns a deterministic demo outcome. It does not support bank-account transfers or contact a payment provider. Confirming manual details therefore displays a not-processed message and creates no payment, transaction, or ledger debit. Do not enter real bank information in this academic demo. Local `runserver` uses HTTP; a real account-entry flow would require an authorized bank/payment provider that supports the rail, provider-side authorization/tokenization, HTTPS, and a security/compliance review. No database migration or new environment variable is needed for the review-only form.
 
 ## Scope and limitations
 

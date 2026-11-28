@@ -5,17 +5,31 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import transaction as db_transaction
+from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Count, Q, Sum
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_POST
 
-from .forms import CustomerProfileForm, CustomerRegistrationForm
-from .models import BankAccount, Customer, Transaction, generate_account_ref
+from .forms import (
+    BeneficiaryForm,
+    CustomerProfileForm,
+    CustomerRegistrationForm,
+    TransactionHistoryFilterForm,
+)
+from .models import (
+    BankAccount,
+    Beneficiary,
+    Customer,
+    Transaction,
+    generate_account_ref,
+    generate_beneficiary_destination_ref,
+)
+from .security import account_number_fingerprint, encrypt_account_number
 from payments.models import Payment
 
 
@@ -178,12 +192,23 @@ def recent_transactions_api(request):
 def transaction_history(request):
     transactions = Transaction.objects.filter(
         account__owner=request.user
-    ).select_related("account", "beneficiary", "payment")
+    ).select_related("account", "beneficiary", "payment").order_by("-created_at", "-pk")
+    filter_form = TransactionHistoryFilterForm(request.GET)
+    if filter_form.is_valid():
+        transactions = filter_form.apply_to(transactions)
+    else:
+        transactions = transactions.none()
     page_obj = Paginator(transactions, 25).get_page(request.GET.get("page"))
+    filters = request.GET.copy()
+    filters.pop("page", None)
     return render(
         request,
         "banking/transaction_history.html",
-        {"page_obj": page_obj},
+        {
+            "page_obj": page_obj,
+            "filter_form": filter_form,
+            "filter_query": filters.urlencode(),
+        },
     )
 
 
@@ -206,3 +231,149 @@ def customer_profile(request):
         "banking/customer_profile.html",
         {"form": form, "customer_profile": profile},
     )
+
+
+@login_required
+@never_cache
+def beneficiary_list(request):
+    beneficiaries = Beneficiary.objects.filter(
+        owner=request.user,
+        is_active=True,
+    ).order_by("nickname", "name", "pk")
+    return render(
+        request,
+        "banking/beneficiary_list.html",
+        {"beneficiaries": beneficiaries},
+    )
+
+
+@login_required
+@never_cache
+def beneficiary_create(request):
+    return_to_payment = (
+        request.POST.get("next") if request.method == "POST" else request.GET.get("next")
+    ) == "payment"
+    form = BeneficiaryForm(
+        request.POST or None,
+        user=request.user,
+    )
+    if request.method == "POST" and form.is_valid():
+        account_number = form.cleaned_data["account_number"]
+        fingerprint = account_number_fingerprint(account_number)
+        try:
+            with db_transaction.atomic():
+                beneficiary = form.save(commit=False)
+                beneficiary.owner = request.user
+                beneficiary.destination_ref = generate_beneficiary_destination_ref()
+                beneficiary.encrypted_account_number = encrypt_account_number(account_number)
+                beneficiary.account_number_fingerprint = fingerprint
+                beneficiary.account_number_last4 = account_number[-4:]
+                beneficiary.verification_status = Beneficiary.VerificationStatus.NOT_VERIFIED
+                beneficiary.save()
+        except IntegrityError:
+            if Beneficiary.objects.filter(
+                owner=request.user,
+                account_number_fingerprint=fingerprint,
+            ).exists():
+                form.add_error(
+                    "account_number",
+                    "A beneficiary with these account details already exists.",
+                )
+            else:
+                raise
+        else:
+            messages.success(request, "Beneficiary saved.")
+            if return_to_payment:
+                return redirect(f"{reverse('payments:new')}?beneficiary={beneficiary.pk}")
+            return redirect("beneficiary-list")
+
+    return render(
+        request,
+        "banking/beneficiary_form.html",
+        {
+            "form": form,
+            "page_title": "Add a beneficiary",
+            "submit_label": "Save beneficiary",
+            "return_to_payment": return_to_payment,
+        },
+    )
+
+
+@login_required
+@never_cache
+def beneficiary_edit(request, beneficiary_id):
+    beneficiary = Beneficiary.objects.filter(
+        pk=beneficiary_id,
+        owner=request.user,
+        is_active=True,
+    ).first()
+    if beneficiary is None:
+        raise Http404
+
+    form = BeneficiaryForm(
+        request.POST or None,
+        instance=beneficiary,
+        user=request.user,
+    )
+    if request.method == "POST" and form.is_valid():
+        account_number = form.cleaned_data["account_number"]
+        fingerprint = (
+            account_number_fingerprint(account_number) if account_number else ""
+        )
+        try:
+            with db_transaction.atomic():
+                updated_beneficiary = form.save(commit=False)
+                if account_number:
+                    updated_beneficiary.destination_ref = (
+                        generate_beneficiary_destination_ref()
+                    )
+                    updated_beneficiary.encrypted_account_number = (
+                        encrypt_account_number(account_number)
+                    )
+                    updated_beneficiary.account_number_fingerprint = fingerprint
+                    updated_beneficiary.account_number_last4 = account_number[-4:]
+                    updated_beneficiary.verification_status = (
+                        Beneficiary.VerificationStatus.NOT_VERIFIED
+                    )
+                updated_beneficiary.save()
+        except IntegrityError:
+            if account_number and Beneficiary.objects.filter(
+                owner=request.user,
+                account_number_fingerprint=fingerprint,
+            ).exclude(pk=beneficiary.pk).exists():
+                form.add_error(
+                    "account_number",
+                    "A beneficiary with these account details already exists.",
+                )
+            else:
+                raise
+        else:
+            messages.success(request, "Beneficiary details updated.")
+            return redirect("beneficiary-list")
+
+    return render(
+        request,
+        "banking/beneficiary_form.html",
+        {
+            "form": form,
+            "page_title": "Edit beneficiary",
+            "submit_label": "Save changes",
+            "beneficiary": beneficiary,
+        },
+    )
+
+
+@login_required
+@never_cache
+@require_POST
+def beneficiary_delete(request, beneficiary_id):
+    updated = Beneficiary.objects.filter(
+        pk=beneficiary_id,
+        owner=request.user,
+        is_active=True,
+    ).update(is_active=False, account_number_fingerprint=None)
+    if updated:
+        messages.success(request, "Beneficiary removed from your active list.")
+    else:
+        messages.error(request, "That beneficiary is no longer available.")
+    return redirect("beneficiary-list")

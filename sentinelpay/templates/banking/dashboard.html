@@ -1,4 +1,6 @@
 {% extends "banking/base.html" %}
+{% load static %}
+{% load money %}
 
 {% block title %}Overview · SentinelPay{% endblock %}
 
@@ -519,7 +521,7 @@
 
                         <span class="account-status">
 
-                            <span class="account-status-dot"></span>
+                            <span class="account-status-dot {% if account.account_status != 'ACTIVE' %}is-inactive{% endif %}"></span>
 
                             {{ account.get_account_status_display }}
 
@@ -529,9 +531,10 @@
 
 
                     <div class="account-chip"
-                         aria-hidden="true">
+                         role="img"
+                         aria-label="EMV chip">
 
-                        <span></span>
+                        <span class="chip-contact"></span>
                         <span></span>
 
                     </div>
@@ -551,15 +554,14 @@
 
                     <strong class="account-balance">
 
-                        <span class="account-currency">
-
-                            {{ account.currency }}
-
-                        </span>
-
-                        {{ account.balance|floatformat:2 }}
+                        {% if account.currency == "INR" %}₹{% else %}{{ account.currency }} {% endif %}{{ account.balance|indian_currency_amount }}
 
                     </strong>
+
+                    <p class="account-ledger-balance">
+                        Ledger balance
+                        <strong>{% if account.currency == "INR" %}₹{% else %}{{ account.currency }} {% endif %}{{ account.ledger_balance|indian_currency_amount }}</strong>
+                    </p>
 
                 </div>
 
@@ -569,16 +571,22 @@
 
                     <span class="account-number-label">
 
-                        ACCOUNT
+                        ACCOUNT NUMBER
 
                     </span>
 
 
-                    <strong class="account-ref">
-
-                        {{ account.masked_ref }}
-
-                    </strong>
+                    <div class="account-ref-row">
+                        <strong class="account-ref"
+                                data-account-value
+                                data-mask="**** {{ account.account_ref|slice:'-4:' }}"
+                                data-number="{{ account.account_ref }}">**** {{ account.account_ref|slice:"-4:" }}</strong>
+                        <div class="account-card-actions">
+                            <button type="button" class="account-card-action" data-account-toggle aria-pressed="false">Show</button>
+                            <button type="button" class="account-card-action" data-account-copy data-account-holder="{{ customer_profile.full_name }}">Copy details</button>
+                        </div>
+                    </div>
+                    <p class="account-card-feedback" data-account-feedback role="status" aria-live="polite"></p>
 
                 </div>
 
@@ -589,16 +597,8 @@
 
                     <div>
 
-                        <span>
-                            Ledger balance
-                        </span>
-
-                        <strong>
-
-                            {{ account.currency }}
-                            {{ account.ledger_balance|floatformat:2 }}
-
-                        </strong>
+                        <span>Account holder</span>
+                        <strong>{% if customer_profile.full_name %}{{ customer_profile.full_name }}{% else %}Not provided{% endif %}</strong>
 
                     </div>
 
@@ -606,9 +606,7 @@
 
                     <div>
 
-                        <span>
-                            Opened / on file
-                        </span>
+                        <span>{% if account.opened_at %}Account opened{% else %}Account on file{% endif %}</span>
 
                         <strong>
 
@@ -618,7 +616,7 @@
 
                             {% else %}
 
-                                On file since {{ account.created_at|date:"d M Y" }}
+                                {{ account.created_at|date:"d M Y" }}
 
                             {% endif %}
 
@@ -627,6 +625,7 @@
                     </div>
 
 
+                    {% if account.debit_card_expiry_date %}
                     <div>
 
                         <span>
@@ -640,6 +639,7 @@
                         </strong>
 
                     </div>
+                    {% endif %}
 
 
                 </div>
@@ -1712,5 +1712,7 @@
 })();
 
 </script>
+
+<script src="{% static 'js/account-card.js' %}?v=1" defer></script>
 
 {% endblock %}

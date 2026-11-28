@@ -1,0 +1,49 @@
+{% extends "banking/base.html" %}
+{% block title %}{{ page_title }} · SentinelPay{% endblock %}
+{% block content %}
+<div class="form-shell beneficiary-form-page">
+  <a class="back-link" href="{% url 'beneficiary-list' %}"><span aria-hidden="true">←</span> Back to beneficiaries</a>
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Saved recipients</p>
+      <h1 class="page-title">{{ page_title }}</h1>
+      <p class="page-subtitle">Account numbers are encrypted at rest and shown masked after saving.</p>
+    </div>
+  </header>
+  <section class="panel form-panel">
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>
+    {% endif %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% if return_to_payment %}<input type="hidden" name="next" value="payment">{% endif %}
+      {% for field in form %}
+        <div class="form-field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+          {{ field }}
+          {% if field.name == "account_number" and beneficiary %}
+            <div class="field-help">Current account: {{ beneficiary.masked_destination }}. Leave blank to keep it, or enter a replacement.</div>
+          {% elif field.name == "confirm_account_number" %}
+            <div class="field-help">Re-enter the account number to confirm it.</div>
+          {% elif field.name == "bank_code" %}
+            <div class="field-help">Use the 11-character Indian IFSC format, for example ABCD0123456.</div>
+          {% endif %}
+          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="form-note">
+        <span class="form-note-icon" aria-hidden="true">i</span>
+        <span>Details are stored for your account only. The bank account is not verified, and no real transfer can be made through the current payment simulator.</span>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">{{ submit_label }}</button>
+        {% if return_to_payment %}
+          <a class="btn-outline-soft" href="{% url 'payments:new' %}">Cancel</a>
+        {% else %}
+          <a class="btn-outline-soft" href="{% url 'beneficiary-list' %}">Cancel</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

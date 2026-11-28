@@ -48,17 +48,6 @@
       {% endif %}
     </section>
 
-    <section class="panel detail-panel timeline-panel">
-      <h2 class="detail-heading">Transaction processing events</h2>
-      <p class="section-caption">Recorded backend events · sequence {{ timeline_duration_ms }} ms · replayed for review</p>
-      <ol class="event-timeline" aria-label="Recorded payment processing events">
-        {% for event in payment_timeline %}
-          <li class="event-timeline-item"><span class="event-marker" aria-hidden="true"></span><div class="event-content"><strong>{{ event.metadata.stage|default:event.action }}</strong><time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d M Y · H:i:s" }}</time></div></li>
-        {% empty %}
-          <li class="empty-state">No processing events recorded.</li>
-        {% endfor %}
-      </ol>
-    </section>
   </div>
 
   <aside class="case-side">

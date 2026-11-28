@@ -23,7 +23,12 @@ from audit.services import record_event
 from banking.models import BankAccount, Beneficiary, Transaction
 from fraud_engine.engine import PaymentContext, evaluate
 
-from .gateway import SIMULATOR_MERCHANTS, GatewayOutcome, SimulatedGateway
+from .gateway import (
+    SIMULATED_BANK_TRANSFER_CODE,
+    SIMULATOR_MERCHANTS,
+    GatewayOutcome,
+    SimulatedGateway,
+)
 from .models import FraudCase, LedgerEntry, Payment
 from .states import Status, transition
 
@@ -156,6 +161,10 @@ def _process(
         ).filter(is_active=True).first()
         if beneficiary is None:
             raise PaymentError("Beneficiary was not found.")
+    if merchant_code == SIMULATED_BANK_TRANSFER_CODE and not (
+        beneficiary and beneficiary.has_bank_account
+    ):
+        raise PaymentError("Select a saved bank beneficiary for a demo transfer.")
     if amount > account.balance:
         raise InsufficientFunds("Insufficient balance for this payment.")
 
@@ -309,6 +318,13 @@ def create_payment(*, customer, account_id, beneficiary_id, amount, merchant_cod
     now = now or timezone.now()
     if amount <= 0:
         raise PaymentError("Amount must be positive.")
+    if beneficiary_id is not None:
+        beneficiary = Beneficiary.objects.filter(
+            pk=beneficiary_id,
+            is_active=True,
+        ).filter(Q(owner=customer) | Q(owner__isnull=True)).first()
+        if beneficiary and beneficiary.has_bank_account:
+            merchant_code = SIMULATED_BANK_TRANSFER_CODE
     if merchant_code not in SIMULATOR_MERCHANTS:
         raise PaymentError("Unknown merchant.")
 

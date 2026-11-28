@@ -7,7 +7,7 @@
     <div>
       <p class="eyebrow">Confirm details</p>
       <h1 class="page-title">Review your payment</h1>
-      <p class="page-subtitle">Check the details before the backend validates and screens this simulated payment.</p>
+      <p class="page-subtitle">Check the details before continuing.</p>
     </div>
   </header>
 
@@ -16,48 +16,69 @@
     <li class="is-current" aria-current="step"><span>2</span><div><strong>Review</strong><small>Confirm before screening</small></div></li>
   </ol>
   <section class="panel review-panel">
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>
-    {% endif %}
-    {% if form.amount.errors %}
-      <div class="alert alert-danger" role="alert">{{ form.amount.errors|join:" " }}</div>
-    {% endif %}
     <div class="review-total">
       <div>
         <span>Payment amount</span>
         <strong>{{ amount|floatformat:2 }} {{ source_account.currency }}</strong>
       </div>
-      <small>No fee or separate per-payment limit is configured for this simulator.</small>
-    </div>
-    <section class="risk-assessment" aria-labelledby="risk-preview-heading">
-      <h2 class="detail-heading" id="risk-preview-heading">Fraud score preview</h2>
-      <p class="risk-score">{{ risk_preview.score }} <small>/ 100</small></p>
-      <p class="risk-decision">Current decision <strong>{{ risk_preview.decision }}</strong> · {{ risk_preview.band }}</p>
-      <p class="section-caption">Estimate based on activity recorded now. The final score is recorded when you confirm and may change if activity changes.</p>
-    </section>
-    <div class="transfer-route" aria-label="Payment route">
-      <div class="route-stop"><span>From account</span><strong>{{ source_account.masked_ref }}</strong></div>
-      <span class="route-connector" aria-hidden="true">→</span>
-      <div class="route-stop"><span>To recipient</span><strong>{% if beneficiary %}{{ beneficiary.name }}{% else %}{{ merchant_code }}{% endif %}</strong></div>
     </div>
     <dl class="detail-list review-details">
+      <div class="detail-row"><dt>From account</dt><dd>{{ source_account.masked_ref }}</dd></div>
       <div class="detail-row"><dt>Available balance</dt><dd>{{ source_account.balance|floatformat:2 }} {{ source_account.currency }}</dd></div>
-      {% if beneficiary %}<div class="detail-row"><dt>Destination</dt><dd>••••{{ beneficiary.destination_ref|slice:"-4:" }}</dd></div>{% endif %}
-      <div class="detail-row"><dt>Payment method</dt><dd>SentinelPay sandbox</dd></div>
-      <div class="detail-row"><dt>Payment route</dt><dd>{{ merchant_code }}</dd></div>
-      <div class="detail-row"><dt>Transaction reference</dt><dd>Assigned after submission</dd></div>
-      <div class="detail-row review-total-debit"><dt>Total debit if approved</dt><dd>{{ amount|floatformat:2 }} {{ source_account.currency }}</dd></div>
+      {% if manual_bank_entry %}
+        <div class="detail-row"><dt>Account holder</dt><dd>{{ manual_details.account_holder_name }}</dd></div>
+        <div class="detail-row"><dt>Bank</dt><dd>{{ manual_details.bank_name }}</dd></div>
+        <div class="detail-row"><dt>Account number</dt><dd>{{ manual_details.masked_account_number }}</dd></div>
+        <div class="detail-row"><dt>IFSC code</dt><dd>{{ manual_details.ifsc_code }}</dd></div>
+        <div class="detail-row"><dt>Account type</dt><dd>{{ manual_details.account_type }}</dd></div>
+      {% else %}
+        <div class="detail-row"><dt>Recipient</dt><dd>{% if beneficiary %}{{ beneficiary.nickname|default:beneficiary.name }}{% else %}{{ merchant_code }}{% endif %}</dd></div>
+        {% if beneficiary %}
+          <div class="detail-row"><dt>Bank or route</dt><dd>{{ beneficiary.bank_name|default:merchant_code }}</dd></div>
+          <div class="detail-row"><dt>Destination</dt><dd>{{ beneficiary.masked_destination }}</dd></div>
+          {% if beneficiary.has_bank_account %}
+            <div class="detail-row"><dt>IFSC code</dt><dd>{{ beneficiary.bank_code }}</dd></div>
+            <div class="detail-row"><dt>Verification</dt><dd>{{ beneficiary.get_verification_status_display }}</dd></div>
+          {% endif %}
+        {% endif %}
+      {% endif %}
+      <div class="detail-row review-total-debit"><dt>{% if manual_bank_entry %}Requested amount{% else %}Total debit if approved{% endif %}</dt><dd>{{ amount|floatformat:2 }} {{ source_account.currency }}</dd></div>
     </dl>
-    <div class="form-note">
-      <span class="form-note-icon" aria-hidden="true">i</span>
-      <span>After confirmation, the server checks ownership, balance, duplicate requests and fraud rules. The simulator outcome determines the final status; held or declined payments do not debit the account.</span>
-    </div>
-    <form method="post" class="form-actions">
-      {% csrf_token %}
-      <button class="btn btn-primary" type="submit" name="confirm" value="yes">Confirm and submit <span aria-hidden="true">→</span></button>
-      <button class="btn-outline-soft" type="submit" name="cancel" value="yes">Cancel payment</button>
-      <a class="btn-outline-soft" href="{% url 'payments:new' %}">Edit details</a>
-    </form>
+    {% if manual_bank_entry %}
+      <div class="alert alert-warning manual-payment-warning" role="alert">
+        <strong>Bank transfers are not supported.</strong> The configured gateway is a merchant simulator and cannot process bank account payments. These details were not saved or sent to the simulator. Confirming will not create a transaction or move funds. Do not enter real bank details.
+      </div>
+      <form method="post" class="form-actions">
+        {% csrf_token %}
+        <input type="hidden" name="manual_review_token" value="{{ manual_review_token }}">
+        <button class="btn btn-primary" type="submit" name="manual_bank_confirmation" value="yes">Confirm details <span aria-hidden="true">→</span></button>
+        <button class="btn-outline-soft" type="submit" name="cancel_manual" value="yes">Discard details</button>
+      </form>
+    {% else %}
+      {% if beneficiary.has_bank_account %}
+        <div class="form-note">
+          <span class="form-note-icon" aria-hidden="true">i</span>
+          <span>After confirmation, ownership, balance and fraud checks run before the transfer is processed against your demo account.</span>
+        </div>
+      {% else %}
+        <div class="form-note">
+          <span class="form-note-icon" aria-hidden="true">i</span>
+          <span>After confirmation, the server checks ownership, balance, duplicate requests and fraud rules. The simulator outcome determines the final status; held or declined payments do not debit the account.</span>
+        </div>
+      {% endif %}
+      {% if form.non_field_errors %}
+        <div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>
+      {% endif %}
+      {% if form.amount.errors %}
+        <div class="alert alert-danger" role="alert">{{ form.amount.errors|join:" " }}</div>
+      {% endif %}
+      <form method="post" class="form-actions">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit" name="confirm" value="yes">Confirm and submit <span aria-hidden="true">→</span></button>
+        <button class="btn-outline-soft" type="submit" name="cancel" value="yes">Cancel payment</button>
+        <a class="btn-outline-soft" href="{% url 'payments:new' %}">Edit details</a>
+      </form>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

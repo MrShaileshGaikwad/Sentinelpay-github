@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -5,7 +6,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from banking.models import BankAccount, Beneficiary, Customer, Transaction
+from banking.models import (
+    BankAccount,
+    Beneficiary,
+    Customer,
+    Transaction,
+    generate_beneficiary_destination_ref,
+)
+from banking.security import account_number_fingerprint, encrypt_account_number
 
 
 class Command(BaseCommand):
@@ -118,21 +126,65 @@ class Command(BaseCommand):
                     raise CommandError(
                         f"Beneficiary {beneficiary_id} refers to missing MyBank customer {customer_id}."
                     )
+                raw_destination = str(destination or "").strip()
+                normalized_account = re.sub(r"[\s-]", "", raw_destination)
+                account_number = (
+                    normalized_account
+                    if re.fullmatch(r"[0-9]+", normalized_account)
+                    else ""
+                )
+                fingerprint = (
+                    account_number_fingerprint(account_number) if account_number else ""
+                )
+                existing = Beneficiary.objects.filter(pk=beneficiary_id).first()
+                if existing:
+                    same_destination = (
+                        existing.account_number_fingerprint == fingerprint
+                        if fingerprint
+                        else existing.destination_ref == raw_destination[:34]
+                    )
+                    if existing.owner_id != owner.pk or not same_destination:
+                        raise CommandError(
+                            f"Beneficiary ID {beneficiary_id} already belongs to a different record."
+                        )
+                    continue
+
+                is_duplicate = bool(
+                    fingerprint
+                    and Beneficiary.objects.filter(
+                        owner=owner,
+                        account_number_fingerprint=fingerprint,
+                    ).exists()
+                )
+                if is_duplicate:
+                    continue
+                defaults = {
+                    "owner": owner,
+                    "name": (name or "")[:150],
+                    "destination_ref": (
+                        generate_beneficiary_destination_ref()
+                        if account_number
+                        else raw_destination[:34]
+                    ),
+                    "bank_name": (bank_name or "")[:100],
+                    "verification_status": Beneficiary.VerificationStatus.NOT_VERIFIED,
+                    "is_active": True,
+                }
+                if account_number:
+                    defaults.update(
+                        {
+                            "encrypted_account_number": encrypt_account_number(
+                                account_number
+                            ),
+                            "account_number_fingerprint": fingerprint,
+                            "account_number_last4": account_number[-4:],
+                        }
+                    )
                 beneficiary, created = Beneficiary.objects.get_or_create(
                     pk=beneficiary_id,
-                    defaults={
-                        "owner": owner,
-                        "name": name[:150],
-                        "destination_ref": destination[:34],
-                        "bank_name": (bank_name or "")[:100],
-                        "verification_status": Beneficiary.VerificationStatus.NOT_VERIFIED,
-                        "is_active": True,
-                    },
+                    defaults=defaults,
                 )
-                if not created and (
-                    beneficiary.owner_id != owner.pk
-                    or beneficiary.destination_ref != destination[:34]
-                ):
+                if not created and beneficiary.owner_id != owner.pk:
                     raise CommandError(
                         f"Beneficiary ID {beneficiary_id} already belongs to a different record."
                     )

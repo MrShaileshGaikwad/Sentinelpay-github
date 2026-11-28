@@ -18,6 +18,10 @@ def generate_account_ref():
     return f"SYN-ACC-{uuid4().hex[:16].upper()}"
 
 
+def generate_beneficiary_destination_ref():
+    return f"SYN-BEN-{uuid4().hex[:24].upper()}"
+
+
 def default_debit_card_expiry_date():
     today = timezone.localdate()
     expiry_year = today.year + 4
@@ -122,7 +126,7 @@ class BankAccount(models.Model):
         max_length=20, choices=AccountStatus.choices, default=AccountStatus.ACTIVE
     )
     opened_at = models.DateTimeField(null=True, blank=True)
-    debit_card_expiry_date = models.DateField(default=default_debit_card_expiry_date)
+    debit_card_expiry_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -148,6 +152,10 @@ class BankAccount(models.Model):
 
 
 class Beneficiary(models.Model):
+    class AccountType(models.TextChoices):
+        SAVINGS = "SAVINGS", "Savings"
+        CURRENT = "CURRENT", "Current"
+
     class VerificationStatus(models.TextChoices):
         NOT_VERIFIED = "NOT_VERIFIED", "Not verified"
         PENDING = "PENDING", "Pending"
@@ -166,6 +174,20 @@ class Beneficiary(models.Model):
     bank_code = models.CharField(max_length=20, blank=True)
     bank_name = models.CharField(max_length=100, blank=True)
     nickname = models.CharField(max_length=50, blank=True)
+    account_type = models.CharField(
+        max_length=10,
+        choices=AccountType.choices,
+        blank=True,
+        default="",
+    )
+    encrypted_account_number = models.TextField(blank=True, default="")
+    account_number_fingerprint = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        default=None,
+    )
+    account_number_last4 = models.CharField(max_length=4, blank=True, default="")
     verification_status = models.CharField(
         max_length=20,
         choices=VerificationStatus.choices,
@@ -174,8 +196,25 @@ class Beneficiary(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=timezone.now)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "account_number_fingerprint"],
+                name="unique_beneficiary_account_per_owner",
+            ),
+        ]
+
     def __str__(self):
         return self.name
+
+    @property
+    def has_bank_account(self):
+        return bool(self.encrypted_account_number)
+
+    @property
+    def masked_destination(self):
+        last4 = self.account_number_last4 or self.destination_ref[-4:]
+        return f"••••{last4}" if last4 else "Not provided"
 
 
 class Transaction(models.Model):

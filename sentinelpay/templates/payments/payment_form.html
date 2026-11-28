@@ -1,4 +1,5 @@
 {% extends "banking/base.html" %}
+{% load static %}
 {% block title %}New payment · SentinelPay{% endblock %}
 {% block content %}
 <div class="form-shell payment-page">
@@ -21,23 +22,66 @@
     <form method="post" novalidate>
       {% csrf_token %}
       {{ form.idempotency_key }}
-      {% for field in form.visible_fields %}
+      <div class="form-field">
+        <label for="{{ form.source_account.id_for_label }}">{{ form.source_account.label }}</label>
+        {{ form.source_account }}
+        {% if form.source_account.help_text %}<div class="field-help">{{ form.source_account.help_text }}</div>{% endif %}
+        {% for error in form.source_account.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </div>
+      <fieldset class="recipient-method-field">
+        <legend>{{ form.recipient_method.label }}</legend>
+        {{ form.recipient_method }}
+        {% for error in form.recipient_method.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      </fieldset>
+      <div class="recipient-panel" data-recipient-panel="saved">
         <div class="form-field">
-          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
-          {% if field.help_text %}<div class="field-help">{{ field.help_text }}</div>{% endif %}
-          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+          <label for="{{ form.beneficiary.id_for_label }}">{{ form.beneficiary.label }}</label>
+          <label for="beneficiary-search">Find a saved beneficiary</label>
+          <input id="beneficiary-search" type="search" class="beneficiary-search" placeholder="Search name, bank, IFSC or last four digits" data-beneficiary-search autocomplete="off">
+          {{ form.beneficiary }}
+          {% if form.beneficiary.help_text %}<div class="field-help">{{ form.beneficiary.help_text }}</div>{% endif %}
+          {% for error in form.beneficiary.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+          <div class="beneficiary-actions">
+            <a class="btn-outline-soft" href="{% url 'beneficiary-create' %}?next=payment">Add a new beneficiary</a>
+            <a class="beneficiary-manage-link" href="{% url 'beneficiary-list' %}">Manage beneficiaries</a>
+          </div>
         </div>
+      </div>
+      <section class="recipient-panel manual-bank-panel" data-recipient-panel="manual">
+        <h2>Enter bank details manually</h2>
+        <p class="field-help">This demo has no bank-transfer provider. Enter test data only. Details are validated for review but are not saved or sent to the payment simulator.</p>
+        <div class="manual-bank-fields">
+          {% for field in form.visible_fields %}
+            {% if field.name == "account_holder_name" or field.name == "bank_name" or field.name == "account_number" or field.name == "confirm_account_number" or field.name == "ifsc_code" or field.name == "account_type" %}
+              <div class="form-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.name != "account_type" %} <span aria-hidden="true">*</span>{% endif %}</label>
+                {{ field }}
+                {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </section>
+      {% for field in form.visible_fields %}
+        {% if field.name == "amount" or field.name == "merchant_code" %}
+          <div class="form-field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="field-help">{{ field.help_text }}</div>{% endif %}
+            {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+          </div>
+        {% endif %}
       {% endfor %}
       <div class="form-note">
         <span class="form-note-icon" aria-hidden="true">i</span>
         <span>This is a simulated payment. A fraud-risk check runs before submission. No real funds will move.</span>
       </div>
       <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Submit payment <span aria-hidden="true">→</span></button>
+        <button class="btn btn-primary" type="submit">Continue to review <span aria-hidden="true">→</span></button>
         <a class="btn-outline-soft" href="{% url 'dashboard' %}">Cancel</a>
       </div>
     </form>
   </section>
 </div>
+<script src="{% static 'js/payment-recipient.js' %}?v=2" defer></script>
 {% endblock %}

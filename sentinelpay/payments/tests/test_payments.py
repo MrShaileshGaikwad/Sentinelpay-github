@@ -326,6 +326,35 @@ def test_login_and_registration_pages_link_to_each_other(client):
 
 
 @pytest.mark.django_db
+def test_login_authenticates_existing_user_with_django_password_hash(client, customer):
+    password = "Test-pass-12345"
+    assert customer.password != password
+    assert customer.check_password(password)
+
+    response = client.post(reverse("login"), {
+        "username": customer.username,
+        "password": password,
+    })
+
+    assert response.status_code == 302
+    assert response.url == reverse("dashboard")
+    assert int(client.session["_auth_user_id"]) == customer.pk
+    assert client.get(reverse("dashboard")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_login_rejects_invalid_password_without_authenticating(client, customer):
+    response = client.post(reverse("login"), {
+        "username": customer.username,
+        "password": "not-the-right-password",
+    })
+
+    assert response.status_code == 200
+    assert b"Username or password is incorrect" in response.content
+    assert "_auth_user_id" not in client.session
+
+
+@pytest.mark.django_db
 def test_registration_creates_customer_and_signs_user_in(client):
     response = client.post(reverse("register"), {
         "username": "new.customer",
@@ -350,7 +379,7 @@ def test_registration_creates_customer_and_signs_user_in(client):
     assert account.balance == Decimal("250000.00")
     assert account.ledger_balance == Decimal("250000.00")
     assert account.account_status == BankAccount.AccountStatus.ACTIVE
-    assert account.debit_card_expiry_date > timezone.localdate()
+    assert account.debit_card_expiry_date is None
 
     payment_page = client.get(reverse("payments:new"))
     source_field = payment_page.context["form"].fields["source_account"]
@@ -682,10 +711,9 @@ def test_authenticated_layout_uses_responsive_workspace_navigation(client, custo
     assert b'href="/payments/fraud/"' not in response.content
     assert b"Balances across your linked accounts" in response.content
     assert b"Balances from your demo accounts" not in response.content
-    assert b"Opened / on file" in response.content
-    assert b"On file since " in response.content
-    assert b"Card valid thru" in response.content
-    assert account.debit_card_expiry_date.strftime("%m/%y").encode() in response.content
+    assert b"Account on file" in response.content
+    assert b"Card valid thru" not in response.content
+    assert account.debit_card_expiry_date is None
 
 
 @pytest.mark.django_db
@@ -708,13 +736,10 @@ def test_post_payment_end_to_end(client, customer, account, old_beneficiary):
     review = client.get(reverse("payments:review"))
     assert review.status_code == 200
     assert b"Review your payment" in review.content
-    assert b"Transaction reference" in review.content
-    assert b"Assigned after submission" in review.content
     assert "••••ST-1".encode() in review.content
-    assert b"Payment route" in review.content
     assert b"Utility Co" in review.content
-    assert b"Fraud score preview" in review.content
-    assert b"0 <small>/ 100</small>" in review.content
+    assert b"Available balance" in review.content
+    assert b"Total debit if approved" in review.content
     assert b"R-01" not in review.content
     assert b"Not evaluated" not in review.content
     response = client.post(reverse("payments:review"), {"confirm": "yes"})
@@ -722,6 +747,145 @@ def test_post_payment_end_to_end(client, customer, account, old_beneficiary):
     payment = Payment.objects.get()
     assert response["Location"] == reverse("payments:detail", kwargs={"public_ref": payment.public_ref})
     assert balance(account) == Decimal("249250.00")
+
+
+@pytest.mark.django_db
+def test_manual_bank_details_are_validated_masked_and_not_processed(client, customer, account):
+    client.force_login(customer)
+    account_number = "012345678901"
+    data = {
+        "source_account": account.pk,
+        "recipient_method": "manual",
+        "account_holder_name": "Asha Demo",
+        "bank_name": "Example Bank",
+        "account_number": account_number,
+        "confirm_account_number": account_number,
+        "ifsc_code": "abcd0123456",
+        "account_type": "",
+        "amount": "100.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "manual-bank-entry",
+    }
+    response = client.post(reverse("payments:new"), data)
+
+    assert response.status_code == 200
+    assert b"Bank transfers are not supported." in response.content
+    assert b"Example Bank" in response.content
+    assert b"ABCD0123456" in response.content
+    assert b"Not specified" in response.content
+    assert "••••".encode() in response.content
+    assert account_number.encode() not in response.content
+    assert b"Confirm account number" not in response.content
+    assert response["Cache-Control"].find("no-store") >= 0
+    assert account.balance == Decimal("250000.00")
+    assert Payment.objects.count() == 0
+    assert Transaction.objects.count() == 0
+    assert customer.beneficiaries.count() == 0
+    assert account_number not in str(dict(client.session))
+
+    response = client.post(reverse("payments:review"), {
+        "manual_bank_confirmation": "yes",
+        "manual_review_token": response.context["manual_review_token"],
+    })
+    assert response.status_code == 302
+    assert Payment.objects.count() == 0
+    assert account.balance == Decimal("250000.00")
+    response = client.get(response.url)
+    assert b"No payment was created and no funds were moved." in response.content
+    assert account_number.encode() not in response.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("field", "value", "error_field"),
+    [
+        ("account_holder_name", "", "account_holder_name"),
+        ("bank_name", "", "bank_name"),
+        ("account_number", "1234", "account_number"),
+        ("account_number", "12345ABC89", "account_number"),
+        ("confirm_account_number", "123456789012", "confirm_account_number"),
+        ("ifsc_code", "NOT-AN-IFSC", "ifsc_code"),
+    ],
+)
+def test_manual_bank_details_reject_invalid_values_without_echoing_account(
+    client, customer, account, field, value, error_field
+):
+    client.force_login(customer)
+    account_number = "012345678901"
+    data = {
+        "source_account": account.pk,
+        "recipient_method": "manual",
+        "account_holder_name": "Asha Demo",
+        "bank_name": "Example Bank",
+        "account_number": account_number,
+        "confirm_account_number": account_number,
+        "ifsc_code": "ABCD0123456",
+        "amount": "100.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "invalid-manual-bank-entry",
+    }
+    data[field] = value
+    response = client.post(reverse("payments:new"), data)
+
+    assert response.status_code == 200
+    assert response.context["form"].errors[error_field]
+    assert account_number.encode() not in response.content
+    assert account_number not in str(dict(client.session))
+    assert Payment.objects.count() == 0
+    assert customer.beneficiaries.count() == 0
+
+
+@pytest.mark.django_db
+def test_duplicate_manual_bank_confirmation_is_rejected(client, customer, account):
+    client.force_login(customer)
+    account_number = "111222333444"
+    response = client.post(reverse("payments:new"), {
+        "source_account": account.pk,
+        "recipient_method": "manual",
+        "account_holder_name": "Asha Demo",
+        "bank_name": "Example Bank",
+        "account_number": account_number,
+        "confirm_account_number": account_number,
+        "ifsc_code": "ABCD0123456",
+        "amount": "100.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "duplicate-manual-bank-entry",
+    })
+    token = response.context["manual_review_token"]
+    confirmation = {
+        "manual_bank_confirmation": "yes",
+        "manual_review_token": token,
+    }
+    client.post(reverse("payments:review"), confirmation)
+    response = client.post(reverse("payments:review"), confirmation)
+    assert response.status_code == 302
+    assert Payment.objects.count() == 0
+    assert account.balance == Decimal("250000.00")
+    response = client.get(response.url)
+    assert b"review has expired" in response.content
+
+
+@pytest.mark.django_db
+def test_payment_amount_uses_text_input_and_keeps_server_validation(client, customer):
+    client.force_login(customer)
+    response = client.get(reverse("payments:new"))
+    amount = response.context["form"].fields["amount"]
+    assert amount.widget.input_type == "text"
+    assert amount.widget.attrs["inputmode"] == "decimal"
+    assert b'type="text" name="amount"' in response.content
+    assert b'type="number" name="amount"' not in response.content
+
+    for invalid_amount in ("-1.00", "1.234", "0.00"):
+        response = client.post(reverse("payments:new"), {
+            "source_account": "",
+            "recipient_method": "saved",
+            "amount": invalid_amount,
+            "merchant_code": "SIM-GROCERY",
+            "idempotency_key": f"invalid-amount-{invalid_amount}",
+        })
+        assert response.status_code == 200
+        assert response.context["form"].errors["amount"]
+    assert Payment.objects.count() == 0
 
 
 @pytest.mark.django_db
@@ -745,8 +909,9 @@ def test_payment_review_previews_nonzero_score_and_receipt_records_it(
 
     review = client.get(reverse("payments:review"))
     assert review.status_code == 200
-    assert b"15 <small>/ 100</small>" in review.content
-    assert b"Current decision <strong>APPROVE</strong>" in review.content
+    assert b"500.00" in review.content
+    assert b"New Payee" in review.content
+    assert b"Total debit if approved" in review.content
     assert Payment.objects.count() == 0
 
     response = client.post(reverse("payments:review"), {"confirm": "yes"})
@@ -774,7 +939,7 @@ def test_payment_review_renders_insufficient_funds_error_without_crashing(
     assert response.status_code == 200
     assert b"Insufficient balance for this payment." in response.content
     assert b"300000.00" in response.content
-    assert b"Fraud score preview" in response.content
+    assert b"Review your payment" in response.content
     assert Payment.objects.count() == 0
     assert balance(account) == Decimal("250000.00")
 
@@ -826,7 +991,7 @@ def test_detail_page_shows_risk_and_ledger(client, customer, account, old_benefi
     assert b"R-01" not in response.content
     assert b"Rule-by-rule analysis" not in response.content
     assert b"Not evaluated" not in response.content
-    assert b"Processing timeline" in response.content
+    assert b"Processing timeline" not in response.content
     assert b"-500.00" in response.content
 
 
@@ -889,7 +1054,7 @@ def test_dashboard_uses_customer_payment_data_and_masks_account_reference(
     assert response.context["successful_count"] == 1
     assert response.context["monthly_spend"] == Decimal("500.00")
     assert len(response.context["monthly_activity"]) == 6
-    assert b"****0001" in response.content
+    assert b"**** 0001" in response.content
     assert b"T-OTHER" not in response.content
 
 

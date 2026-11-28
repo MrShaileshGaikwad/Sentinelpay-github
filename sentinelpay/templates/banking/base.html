@@ -10,7 +10,7 @@
 
     <title>{% block title %}SentinelPay{% endblock %}</title>
 
-    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=29">
+    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=32">
 </head>
 
 <body class="{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'register' %}auth-login{% endif %}">
@@ -135,6 +135,22 @@
 
                     <span>
                         Payments
+                    </span>
+
+                </a>
+
+                <a
+                    class="workspace-link {% if request.resolver_match.url_name == 'beneficiary-list' or request.resolver_match.url_name == 'beneficiary-create' or request.resolver_match.url_name == 'beneficiary-edit' %}is-active{% endif %}"
+                    href="{% url 'beneficiary-list' %}"
+                    {% if request.resolver_match.url_name == 'beneficiary-list' or request.resolver_match.url_name == 'beneficiary-create' or request.resolver_match.url_name == 'beneficiary-edit' %}aria-current="page"{% endif %}
+                >
+
+                    <span class="workspace-icon" aria-hidden="true">
+                        ♧
+                    </span>
+
+                    <span>
+                        Beneficiaries
                     </span>
 
                 </a>

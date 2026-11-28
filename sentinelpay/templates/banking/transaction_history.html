@@ -1,4 +1,6 @@
 {% extends "banking/base.html" %}
+{% load static %}
+{% load transaction_labels %}
 {% block title %}Transactions · SentinelPay{% endblock %}
 {% block content %}
 <header class="page-heading">
@@ -14,21 +16,61 @@
   <div class="section-heading">
     <div>
       <h2 class="section-title" id="transaction-history-heading">All account activity</h2>
-      <p class="section-caption">{{ page_obj.paginator.count }} transactions · newest first</p>
+      <p class="section-caption">{{ page_obj.paginator.count }} matching transactions · newest first</p>
     </div>
   </div>
+  <form class="panel transaction-filter-panel" method="get" id="transaction-filters">
+    <div class="transaction-filter-grid">
+      <div class="filter-field">
+        <label for="{{ filter_form.transaction_type.id_for_label }}">Transaction type</label>
+        {{ filter_form.transaction_type }}
+      </div>
+      <div class="filter-field">
+        <label for="{{ filter_form.date_range.id_for_label }}">Date range</label>
+        {{ filter_form.date_range }}
+      </div>
+      <div class="filter-field">
+        <label for="{{ filter_form.status.id_for_label }}">Transaction status</label>
+        {{ filter_form.status }}
+      </div>
+      <div class="filter-field transaction-search-field">
+        <label for="{{ filter_form.search.id_for_label }}">{{ filter_form.search.label }}</label>
+        {{ filter_form.search }}
+      </div>
+    </div>
+    <div class="transaction-custom-dates" data-custom-dates hidden>
+      <div class="filter-field">
+        <label for="{{ filter_form.start_date.id_for_label }}">Start date</label>
+        {{ filter_form.start_date }}
+        {{ filter_form.start_date.errors }}
+      </div>
+      <div class="filter-field">
+        <label for="{{ filter_form.end_date.id_for_label }}">End date</label>
+        {{ filter_form.end_date }}
+        {{ filter_form.end_date.errors }}
+      </div>
+    </div>
+    {% if filter_form.non_field_errors or filter_form.transaction_type.errors or filter_form.date_range.errors or filter_form.status.errors or filter_form.search.errors %}
+      <p class="filter-errors" role="alert">Please review the transaction filters and try again.</p>
+    {% endif %}
+    <div class="transaction-filter-actions">
+      <button class="btn btn-primary" type="submit">Apply filters</button>
+      <a class="btn-outline-soft" href="{% url 'transaction-history' %}">Clear filters</a>
+    </div>
+  </form>
   <div class="panel table-panel">
     <div class="table-responsive">
       <table class="table align-middle">
         <thead>
           <tr>
-            <th scope="col">Activity</th>
+            <th scope="col">Transaction</th>
             <th scope="col">Reference</th>
-            <th scope="col">Date</th>
+            <th scope="col">Date &amp; time</th>
             <th scope="col">Account</th>
             <th scope="col" class="text-end">Amount</th>
             <th scope="col">Status</th>
-            <th scope="col">Fraud score</th>
+            <th scope="col">Processing</th>
+            <th scope="col">Fraud outcome</th>
             <th scope="col"><span class="visually-hidden">Details</span></th>
           </tr>
         </thead>
@@ -36,7 +78,7 @@
         {% for item in page_obj %}
           <tr>
             <td>
-              <div class="merchant-name">{{ item.beneficiary.name|default:item.description }}</div>
+              <div class="merchant-name">{{ item|transaction_title }}</div>
               <div class="merchant-sub">{{ item.get_transaction_type_display }}{% if item.channel == "LEGACY_IMPORT" %} · Imported demonstration record{% else %} · SentinelPay simulator{% endif %}</div>
             </td>
             <td class="transaction-reference">{{ item.transaction_reference }}</td>
@@ -50,6 +92,15 @@
               {% endif %}
             </td>
             <td>
+              {% if item.processing_time_ms != None %}
+                <span class="processing-time">{{ item.processing_time_ms }} ms</span>
+              {% elif not item.processed_at %}
+                <span class="processing-time processing-pending">Processing</span>
+              {% else %}
+                <span class="merchant-sub">—</span>
+              {% endif %}
+            </td>
+            <td>
               {% if item.payment %}
                 <strong>{{ item.payment.fraud_score|default_if_none:"—" }}</strong>{% if item.payment.fraud_score != None %}/100{% endif %}
                 {% if item.payment.fraud_decision %}<div class="merchant-sub">{{ item.payment.fraud_decision }}</div>{% endif %}
@@ -60,7 +111,7 @@
             <td class="text-end">{% if item.payment_id %}<a class="payment-view" href="{% url 'payments:detail' public_ref=item.payment.public_ref %}">Receipt <span aria-hidden="true">→</span></a>{% else %}<span class="merchant-sub">Imported history</span>{% endif %}</td>
           </tr>
         {% empty %}
-          <tr><td class="empty-state" colspan="8">No transactions are linked to your accounts yet.</td></tr>
+          <tr><td class="empty-state" colspan="9">{% if filter_form.errors %}Correct the highlighted filters to view matching activity.{% else %}No transactions match these filters. Clear filters to see all account activity.{% endif %}</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -70,12 +121,12 @@
         <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         <div class="pagination-actions">
           {% if page_obj.has_previous %}
-            <a class="btn-outline-soft" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+            <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
           {% else %}
             <span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>
           {% endif %}
           {% if page_obj.has_next %}
-            <a class="btn-outline-soft" href="?page={{ page_obj.next_page_number }}">Next</a>
+            <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>
           {% else %}
             <span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>
           {% endif %}
@@ -85,4 +136,5 @@
   </div>
   <p class="chart-footnote">Historical rows imported from MyBank are preserved as demo activity and do not update or reconcile account balances.</p>
 </section>
+<script src="{% static 'js/transaction-filters.js' %}?v=1" defer></script>
 {% endblock %}
