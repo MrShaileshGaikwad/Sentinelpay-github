@@ -1,4 +1,5 @@
-from datetime import date, datetime, time
+import csv
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
@@ -6,8 +7,8 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction as db_transaction
-from django.db.models import Count, Q, Sum
-from django.http import Http404, JsonResponse
+from django.db.models import Avg, Count, Q, Sum
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -32,6 +33,7 @@ from .models import (
 from .security import account_number_fingerprint, encrypt_account_number
 from .services import INITIAL_ACCOUNT_CREDIT, credit_account
 from payments.models import Payment
+from fraud_engine.engine import RULES, RULESET_VERSION
 
 
 def register(request):
@@ -81,6 +83,305 @@ def _customer_profile(user):
     return profile
 
 
+def _reporting_period(request):
+    today = timezone.localdate()
+    period = request.GET.get("period", "7d")
+    if period not in {"7d", "30d", "90d", "custom"}:
+        messages.error(request, "Choose a valid reporting period.")
+        period = "7d"
+
+    if period == "custom":
+        try:
+            start = date.fromisoformat(request.GET["start_date"])
+            end = date.fromisoformat(request.GET["end_date"])
+            if start > end or (end - start).days > 89 or end > today:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            messages.error(
+                request,
+                "Choose a valid date range of up to 90 days ending today or earlier.",
+            )
+            period = "7d"
+            end = today
+            start = end - timedelta(days=6)
+    else:
+        end = today
+        day_count = {"7d": 7, "30d": 30, "90d": 90}[period]
+        start = end - timedelta(days=day_count - 1)
+
+    start_at = timezone.make_aware(datetime.combine(start, time.min))
+    end_at = timezone.make_aware(datetime.combine(end + timedelta(days=1), time.min))
+    return {
+        "period": period,
+        "start": start,
+        "end": end,
+        "start_at": start_at,
+        "end_at": end_at,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+    }
+
+
+def _risk_band(score):
+    if score < 30:
+        return "LOW"
+    if score < 60:
+        return "MEDIUM"
+    if score < 80:
+        return "HIGH"
+    return "CRITICAL"
+
+
+def _customer_analytics(user, start, end, payments):
+    start_at = timezone.make_aware(datetime.combine(start, time.min))
+    end_at = timezone.make_aware(datetime.combine(end + timedelta(days=1), time.min))
+    payment_rows = list(
+        payments.filter(created_at__gte=start_at, created_at__lt=end_at)
+        .order_by("created_at", "pk")
+        .values(
+            "public_ref",
+            "created_at",
+            "amount",
+            "currency",
+            "status",
+            "fraud_score",
+            "fraud_decision",
+        )
+    )
+    daily = {}
+    for row in payment_rows:
+        day = timezone.localtime(row["created_at"]).date()
+        stats = daily.setdefault(
+            day,
+            {
+                "date": day.isoformat(),
+                "label": day.strftime("%a %d %b"),
+                "total": 0,
+                "amount": Decimal("0.00"),
+                "succeeded": 0,
+                "failed": 0,
+                "flagged": 0,
+                "reviewed": 0,
+                "under_review": 0,
+                "risk_total": 0,
+                "risk_count": 0,
+                "low_risk": 0,
+                "medium_risk": 0,
+                "high_risk": 0,
+                "critical_risk": 0,
+            },
+        )
+        stats["total"] += 1
+        stats["amount"] += row["amount"]
+        if row["status"] == Payment.Status.SUCCEEDED:
+            stats["succeeded"] += 1
+        if row["status"] in {Payment.Status.FAILED, Payment.Status.REJECTED}:
+            stats["failed"] += 1
+        if row["fraud_decision"] in {"STEP_UP", "REVIEW", "DECLINE"} or (
+            row["fraud_score"] is not None and row["fraud_score"] >= 30
+        ):
+            stats["flagged"] += 1
+        if row["status"] in {Payment.Status.HELD_FOR_REVIEW, Payment.Status.REJECTED} or (
+            row["fraud_decision"] in {"REVIEW", "DECLINE"}
+        ):
+            stats["reviewed"] += 1
+        if row["status"] in {
+            Payment.Status.HELD_FOR_REVIEW,
+            Payment.Status.SUBMITTED,
+            Payment.Status.UNKNOWN,
+        }:
+            stats["under_review"] += 1
+        if row["fraud_score"] is not None:
+            stats["risk_total"] += row["fraud_score"]
+            stats["risk_count"] += 1
+            if row["fraud_score"] < 30:
+                stats["low_risk"] += 1
+            elif row["fraud_score"] < 60:
+                stats["medium_risk"] += 1
+            elif row["fraud_score"] < 80:
+                stats["high_risk"] += 1
+            else:
+                stats["critical_risk"] += 1
+
+    points = []
+    current = start
+    while current <= end:
+        stats = daily.get(current)
+        points.append(
+            {
+                "date": current.isoformat(),
+                "label": current.strftime("%a %d %b"),
+                "total": stats["total"] if stats else 0,
+                "flagged": stats["flagged"] if stats else 0,
+                "amount": str(stats["amount"]) if stats else "0.00",
+                "succeeded": stats["succeeded"] if stats else 0,
+                "failed": stats["failed"] if stats else 0,
+                "reviewed": stats["reviewed"] if stats else 0,
+                "under_review": stats["under_review"] if stats else 0,
+                "low_risk": stats["low_risk"] if stats else 0,
+                "medium_risk": stats["medium_risk"] if stats else 0,
+                "high_risk": stats["high_risk"] if stats else 0,
+                "critical_risk": stats["critical_risk"] if stats else 0,
+                "average_risk": (
+                    round(stats["risk_total"] / stats["risk_count"], 1)
+                    if stats and stats["risk_count"]
+                    else None
+                ),
+            }
+        )
+        current += timedelta(days=1)
+
+    selected_payments = payments.filter(created_at__gte=start_at, created_at__lt=end_at)
+    assessed = selected_payments.filter(fraud_score__isnull=False)
+    band_filters = [
+        ("LOW", "Low risk · 0–29", Q(fraud_score__gte=0, fraud_score__lt=30)),
+        ("MEDIUM", "Medium risk · 30–59", Q(fraud_score__gte=30, fraud_score__lt=60)),
+        ("HIGH", "High risk · 60–79", Q(fraud_score__gte=60, fraud_score__lt=80)),
+        ("CRITICAL", "Critical risk · 80–100", Q(fraud_score__gte=80)),
+    ]
+    assessed_count = assessed.count()
+    distribution = []
+    for key, label, query in band_filters:
+        count = assessed.filter(query).count()
+        distribution.append(
+            {
+                "key": key,
+                "label": label,
+                "count": count,
+                "width": round(count * 100 / assessed_count, 1) if assessed_count else 0,
+                "class": f"risk-{key.lower()}",
+            }
+        )
+
+    summary = selected_payments.aggregate(
+        total=Count("pk"),
+        volume=Sum("amount"),
+        succeeded=Count("pk", filter=Q(status=Payment.Status.SUCCEEDED)),
+        failed=Count(
+            "pk",
+            filter=Q(status__in=[Payment.Status.FAILED, Payment.Status.REJECTED]),
+        ),
+        flagged=Count(
+            "pk",
+            filter=Q(fraud_score__gte=30)
+            | Q(fraud_decision__in=["STEP_UP", "REVIEW", "DECLINE"]),
+        ),
+        under_review=Count(
+            "pk",
+            filter=Q(
+                status__in=[
+                    Payment.Status.HELD_FOR_REVIEW,
+                    Payment.Status.SUBMITTED,
+                    Payment.Status.UNKNOWN,
+                ]
+            ),
+        ),
+        high_risk_exposure=Sum("amount", filter=Q(fraud_score__gte=60)),
+    )
+    summary["volume"] = summary["volume"] or Decimal("0.00")
+    summary["high_risk_exposure"] = summary["high_risk_exposure"] or Decimal("0.00")
+    average_score = assessed.aggregate(value=Avg("fraud_score"))["value"] or 0
+    transactions = list(
+        assessed.select_related("customer", "source_account")
+        .order_by("-created_at", "-pk")
+        .values(
+            "public_ref",
+            "customer__username",
+            "amount",
+            "currency",
+            "fraud_score",
+            "status",
+            "created_at",
+        )[:100]
+    )
+    for item in transactions:
+        item["risk_category"] = _risk_band(item["fraud_score"])
+        item["created_at"] = timezone.localtime(item["created_at"]).strftime(
+            "%d %b %Y %H:%M"
+        )
+        item["amount"] = str(item["amount"])
+
+    return {
+        "chart_points": points,
+        "distribution": distribution,
+        "summary": summary,
+        "average_score": round(average_score, 1),
+        "high_risk_exposure": summary["high_risk_exposure"],
+        "assessed_count": assessed_count,
+        "risk_transactions": transactions,
+        "total_customers": (
+            1
+            if summary["total"]
+            and Customer.objects.filter(user=user, is_active=True).exists()
+            else 0
+        ),
+    }
+
+
+def _analytics_context(request, user, payments):
+    period = _reporting_period(request)
+    data = _customer_analytics(
+        user,
+        period["start"],
+        period["end"],
+        payments,
+    )
+    period_days = (period["end"] - period["start"]).days + 1
+    previous_start = period["start"] - timedelta(days=period_days)
+    previous_start_at = timezone.make_aware(datetime.combine(previous_start, time.min))
+    previous_payments = payments.filter(
+        created_at__gte=previous_start_at,
+        created_at__lt=period["start_at"],
+    )
+    previous_summary = previous_payments.aggregate(
+        volume=Sum("amount"),
+        high_risk_exposure=Sum("amount", filter=Q(fraud_score__gte=60)),
+        flagged=Count(
+            "pk",
+            filter=Q(fraud_score__gte=30)
+            | Q(fraud_decision__in=["STEP_UP", "REVIEW", "DECLINE"]),
+        ),
+    )
+    previous_volume = previous_summary["volume"] or Decimal("0.00")
+    current_volume = data["summary"]["volume"]
+    volume_change = (
+        round((current_volume - previous_volume) * 100 / previous_volume, 1)
+        if previous_volume
+        else None
+    )
+    previous_flagged = previous_summary["flagged"]
+    flagged_change = (
+        round((data["summary"]["flagged"] - previous_flagged) * 100 / previous_flagged, 1)
+        if previous_flagged
+        else None
+    )
+    previous_high_risk = previous_summary["high_risk_exposure"] or Decimal("0.00")
+    high_risk_change = (
+        round(
+            (data["high_risk_exposure"] - previous_high_risk) * 100
+            / previous_high_risk,
+            1,
+        )
+        if previous_high_risk
+        else None
+    )
+    return {
+        **period,
+        **data,
+        "volume_change": volume_change,
+        "flagged_change": flagged_change,
+        "high_risk_change": high_risk_change,
+        "period_options": [
+            ("7d", "Last 7 days"),
+            ("30d", "Last 30 days"),
+            ("90d", "Last 90 days"),
+            ("custom", "Custom range"),
+        ],
+        "active_rule_count": len(RULES),
+        "ruleset_version": RULESET_VERSION,
+    }
+
+
 @login_required
 def dashboard(request):
     # Every queryset is scoped to request.user on the server. Frontend hiding is not a control.
@@ -127,6 +428,7 @@ def dashboard(request):
     for month in months:
         month["height"] = int(month["spend"] / max_spend * 100) if max_spend else 0
 
+    analytics = _analytics_context(request, request.user, payments)
     context = {
         "customer_profile": profile,
         "accounts": request.user.accounts.all(),
@@ -144,8 +446,60 @@ def dashboard(request):
             status__in=[Payment.Status.HELD_FOR_REVIEW, Payment.Status.UNKNOWN, Payment.Status.SUBMITTED]
         ).count(),
         "monthly_activity": months,
+        "analytics": analytics,
     }
     return render(request, "banking/dashboard.html", context)
+
+
+@login_required
+def risk_scoring(request):
+    payments = Payment.objects.filter(customer=request.user)
+    analytics = _analytics_context(request, request.user, payments)
+    return render(request, "banking/risk_scoring.html", {"analytics": analytics})
+
+
+@login_required
+def analytics_csv(request):
+    payments = Payment.objects.filter(customer=request.user)
+    analytics = _analytics_context(request, request.user, payments)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="sentinelpay-analytics.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["Reporting period", analytics["start_date"], analytics["end_date"]])
+    writer.writerow(
+        [
+            "Date",
+            "Transaction count",
+            "Total amount",
+            "Successful",
+            "Failed or rejected",
+            "Flagged",
+            "Under review",
+            "Average risk score",
+            "Low risk",
+            "Medium risk",
+            "High risk",
+            "Critical risk",
+        ]
+    )
+    for point in analytics["chart_points"]:
+        writer.writerow(
+            [
+                point["date"],
+                point["total"],
+                point["amount"],
+                point["succeeded"],
+                point["failed"],
+                point["flagged"],
+                point["under_review"],
+                point["average_risk"] if point["average_risk"] is not None else "",
+                point["low_risk"],
+                point["medium_risk"],
+                point["high_risk"],
+                point["critical_risk"],
+            ]
+        )
+    return response
 
 
 @never_cache

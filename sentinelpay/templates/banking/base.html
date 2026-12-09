@@ -10,7 +10,7 @@
 
     <title>{% block title %}SentinelPay{% endblock %}</title>
 
-    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=32">
+    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=36">
 </head>
 
 <body class="{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'register' %}auth-login{% endif %}">
@@ -173,6 +173,15 @@
 
                 </a>
 
+                <a
+                    class="workspace-link {% if request.resolver_match.url_name == 'risk-scoring' %}is-active{% endif %}"
+                    href="{% url 'risk-scoring' %}"
+                    {% if request.resolver_match.url_name == 'risk-scoring' %}aria-current="page"{% endif %}
+                >
+                    <span class="workspace-icon" aria-hidden="true">◉</span>
+                    <span>Risk scoring</span>
+                </a>
+
 
                 <!-- FRAUD INTELLIGENCE -->
                 {% if can_review_fraud %}
@@ -297,6 +306,7 @@
     {% endif %}
 
 
+    <script src="{% static 'js/analytics-charts.js' %}?v=3" defer></script>
 </body>
 
 </html>

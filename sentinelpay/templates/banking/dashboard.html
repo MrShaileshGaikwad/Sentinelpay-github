@@ -90,9 +90,7 @@
                     <span>▣</span>
                 </div>
 
-                <span class="metric-card-badge">
-                    Accounts
-                </span>
+                <span class="metric-card-badge">Period total</span>
 
             </div>
 
@@ -100,15 +98,19 @@
             <div class="metric-card-content">
 
                 <span class="metric-label">
-                    Linked accounts
+                    Transaction volume
                 </span>
 
                 <strong class="metric-value">
-                    {{ accounts|length }}
+                    ₹{{ analytics.summary.volume|floatformat:0 }}
                 </strong>
 
                 <span class="metric-foot">
-                    Available in your workspace
+                    {% if analytics.volume_change != None %}
+                    {{ analytics.volume_change|floatformat:1 }}% vs previous period
+                    {% else %}
+                    No prior-period volume baseline
+                    {% endif %}
                 </span>
 
             </div>
@@ -125,9 +127,7 @@
                     <span>✓</span>
                 </div>
 
-                <span class="metric-card-badge">
-                    Completed
-                </span>
+                <span class="metric-card-badge">Flagged</span>
 
             </div>
 
@@ -135,15 +135,19 @@
             <div class="metric-card-content">
 
                 <span class="metric-label">
-                    Successful payments
+                    Fraud attempts
                 </span>
 
                 <strong class="metric-value">
-                    {{ successful_count }}
+                    {{ analytics.summary.flagged }}
                 </strong>
 
                 <span class="metric-foot">
-                    All-time completed transactions
+                    {% if analytics.flagged_change != None %}
+                    {{ analytics.flagged_change|floatformat:1 }}% vs previous period
+                    {% else %}
+                    Flagged by the configured risk policy
+                    {% endif %}
                 </span>
 
             </div>
@@ -160,9 +164,7 @@
                     <span>₹</span>
                 </div>
 
-                <span class="metric-card-badge">
-                    This month
-                </span>
+                <span class="metric-card-badge">Current period</span>
 
             </div>
 
@@ -170,16 +172,15 @@
             <div class="metric-card-content">
 
                 <span class="metric-label">
-                    Monthly spending
+                    Under review
                 </span>
 
                 <strong class="metric-value metric-value-money">
-                    ₹{{ monthly_spend|floatformat:2 }}
+                    {{ open_payment_count }}
                 </strong>
 
                 <span class="metric-foot">
-                    {{ monthly_payment_count }}
-                    successful payment{{ monthly_payment_count|pluralize }}
+                    Submitted, unresolved, or held payments
                 </span>
 
             </div>
@@ -196,9 +197,7 @@
                     <span>!</span>
                 </div>
 
-                <span class="metric-card-badge">
-                    Review
-                </span>
+                <span class="metric-card-badge">Profile</span>
 
             </div>
 
@@ -206,15 +205,15 @@
             <div class="metric-card-content">
 
                 <span class="metric-label">
-                    Needs attention
+                    Active customer
                 </span>
 
                 <strong class="metric-value">
-                    {{ open_payment_count }}
+                    {{ analytics.total_customers }}
                 </strong>
 
                 <span class="metric-foot">
-                    Pending or under review
+                    Your profile with activity in the selected period
                 </span>
 
             </div>
@@ -674,6 +673,99 @@
     </section>
 
 
+    <section class="dashboard-section analytics-overview-section"
+             aria-labelledby="analytics-overview-title">
+        <div class="section-heading dashboard-section-heading">
+            <div>
+                <p class="section-kicker">CUSTOMER ANALYTICS</p>
+                <h2 class="section-title" id="analytics-overview-title">Transaction activity</h2>
+                <p class="section-caption">Charts and risk summaries include only your payment records.</p>
+                <p class="section-caption">Reporting period: {{ analytics.start_date }} to {{ analytics.end_date }}</p>
+            </div>
+            <div class="analytics-actions">
+                <a class="btn-outline-soft"
+                   href="{% url 'analytics-csv' %}?period={{ analytics.period }}&start_date={{ analytics.start_date }}&end_date={{ analytics.end_date }}">Export CSV</a>
+                <button class="btn-outline-soft" type="button" data-print-report>Save as PDF</button>
+            </div>
+        </div>
+
+        <form class="analytics-period-form" method="get" action="{% url 'dashboard' %}">
+            <label for="overview-period">Reporting period</label>
+            <select id="overview-period" name="period">
+                {% for value, label in analytics.period_options %}
+                <option value="{{ value }}" {% if analytics.period == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <label class="period-date-field" {% if analytics.period != 'custom' %}hidden{% endif %}>
+                From <input type="date" name="start_date" value="{{ analytics.start_date }}">
+            </label>
+            <label class="period-date-field" {% if analytics.period != 'custom' %}hidden{% endif %}>
+                To <input type="date" name="end_date" value="{{ analytics.end_date }}">
+            </label>
+            <button type="submit" class="btn btn-primary">Apply</button>
+        </form>
+
+        <div class="customer-analytics-grid">
+            <article class="panel analytics-chart-panel">
+                <div class="chart-header-line">
+                    <div><strong>Transaction activity</strong><span>Daily transaction count and items flagged for review</span></div>
+                    <div class="analytics-legend">
+                        <span><i class="legend-volume"></i> Transactions</span>
+                        <span><i class="legend-flagged"></i> Flagged</span>
+                    </div>
+                </div>
+                {% if analytics.summary.total %}
+                <div class="analytics-line-chart-wrap">
+                    <svg class="analytics-line-chart"
+                         viewBox="0 0 760 280"
+                         role="group"
+                         aria-label="Daily transaction and flagged-payment trends"
+                         data-analytics-line-chart></svg>
+                </div>
+                <div class="analytics-point-detail" data-activity-detail role="status" aria-live="polite">
+                    Select a chart point to see its date-specific activity.
+                </div>
+                {% else %}
+                <p class="analytics-empty-state">No payments were recorded during this period.</p>
+                {% endif %}
+            </article>
+
+            <article class="panel analytics-risk-panel">
+                <div class="chart-header-line">
+                    <div><strong>Risk distribution</strong><span>{{ analytics.assessed_count }} fraud-assessed payment{{ analytics.assessed_count|pluralize }}</span></div>
+                </div>
+                <div class="risk-pie-layout">
+                    <div class="risk-pie-visual">
+                        <svg class="risk-pie-chart"
+                             viewBox="0 0 240 240"
+                             role="group"
+                             aria-label="Fraud-assessed payment distribution by risk category"
+                             data-risk-pie-chart></svg>
+                        <div class="risk-pie-summary" data-risk-pie-summary>
+                            {{ analytics.assessed_count }} assessed payment{{ analytics.assessed_count|pluralize }}
+                        </div>
+                    </div>
+                    <div class="risk-pie-legend">
+                        {% for band in analytics.distribution %}
+                        <a class="risk-pie-legend-item risk-pie-color-{{ band.key|lower }}"
+                           data-risk-key="{{ band.key }}"
+                           href="{% url 'risk-scoring' %}?period={{ analytics.period }}&start_date={{ analytics.start_date }}&end_date={{ analytics.end_date }}&category={{ band.key }}">
+                            <span class="risk-pie-swatch" aria-hidden="true"></span>
+                            <span>{{ band.label }}</span>
+                            <strong>{{ band.count }}</strong>
+                            <small>{{ band.width }}%</small>
+                        </a>
+                        {% endfor %}
+                    </div>
+                </div>
+                <p class="analytics-policy-note">Risk bands follow the configured fraud-scoring policy. Unassessed transactions are excluded.</p>
+                <a class="payment-view" href="{% url 'risk-scoring' %}?period={{ analytics.period }}&start_date={{ analytics.start_date }}&end_date={{ analytics.end_date }}">View Risk Analytics →</a>
+            </article>
+        </div>
+        {{ analytics.chart_points|json_script:"customer-analytics-data" }}
+        {{ analytics.distribution|json_script:"risk-distribution-data" }}
+    </section>
+
     <!-- =====================================================
          PAYMENT ACTIVITY
          ===================================================== -->
@@ -752,45 +844,33 @@
             </div>
 
 
-            <div class="activity-chart-modern"
-                 role="img"
+            <div class="payment-pie-layout"
+                 id="monthly-payment-pie"
+                 role="group"
                  aria-label="Successful payment totals for the last six months">
-
-
-                {% for month in monthly_activity %}
-
-                <div class="chart-column-modern">
-
-
-                    <span class="chart-amount">
-
-                        ₹{{ month.spend|floatformat:0 }}
-
-                    </span>
-
-
-                    <div class="chart-track-modern">
-
-                        <span class="chart-bar-modern"
-                              style="height:{% if month.height %}{{ month.height }}{% else %}2{% endif %}%">
-
-                        </span>
-
+                <div class="payment-pie-wrap">
+                    <svg class="payment-pie-chart"
+                         viewBox="0 0 240 240"
+                         aria-hidden="true"></svg>
+                    <div class="payment-pie-center" aria-live="polite">
+                        <span class="payment-pie-center-label">Total</span>
+                        <strong class="payment-pie-center-value">₹{{ monthly_spend|floatformat:0 }}</strong>
                     </div>
-
-
-                    <span class="chart-month">
-
-                        {{ month.label }}
-
-                    </span>
-
-
                 </div>
 
-                {% endfor %}
-
-
+                <div class="payment-pie-legend">
+                    {% for month in monthly_activity %}
+                    <button type="button"
+                            class="payment-pie-legend-item pie-data-item"
+                            data-month="{{ month.label }}"
+                            data-value="{{ month.spend }}"
+                            data-index="{{ forloop.counter0 }}">
+                        <span class="payment-pie-swatch pie-color-{{ forloop.counter0 }}" aria-hidden="true"></span>
+                        <span class="payment-pie-label">{{ month.label }}</span>
+                        <strong>₹{{ month.spend|floatformat:0 }}</strong>
+                    </button>
+                    {% endfor %}
+                </div>
             </div>
 
 
@@ -1720,6 +1800,122 @@
 
 })();
 
+</script>
+
+<script>
+(() => {
+    const pie = document.getElementById("monthly-payment-pie");
+    if (!pie) return;
+
+    const items = Array.from(pie.querySelectorAll(".pie-data-item"));
+    const svg = pie.querySelector(".payment-pie-chart");
+    const centerLabel = pie.querySelector(".payment-pie-center-label");
+    const centerValue = pie.querySelector(".payment-pie-center-value");
+    const colors = ["#0f766e", "#14b8a6", "#38bdf8", "#6366f1", "#f59e0b", "#ec4899"];
+    const total = items.reduce((sum, item) => sum + Number(item.dataset.value || 0), 0);
+
+    const formatCurrency = (value) => {
+        return "₹" + new Intl.NumberFormat("en-IN", {
+            maximumFractionDigits: 0
+        }).format(value);
+    };
+
+    const polarPoint = (center, radius, angle) => {
+        const radians = (angle - 90) * Math.PI / 180;
+        return {
+            x: center + radius * Math.cos(radians),
+            y: center + radius * Math.sin(radians)
+        };
+    };
+
+    const sectorPath = (startAngle, endAngle) => {
+        const start = polarPoint(120, 108, endAngle);
+        const end = polarPoint(120, 108, startAngle);
+        const largeArc = endAngle - startAngle <= 180 ? 0 : 1;
+        return [
+            "M 120 120",
+            `L ${start.x} ${start.y}`,
+            `A 108 108 0 ${largeArc} 0 ${end.x} ${end.y}`,
+            "Z"
+        ].join(" ");
+    };
+
+    const resetCenter = () => {
+        centerLabel.textContent = "Total";
+        centerValue.textContent = formatCurrency(total);
+    };
+
+    const showValue = (item) => {
+        centerLabel.textContent = item.dataset.month;
+        centerValue.textContent = formatCurrency(Number(item.dataset.value || 0));
+        items.forEach((legendItem) => legendItem.classList.remove("is-active"));
+        item.classList.add("is-active");
+    };
+
+    if (total <= 0) {
+        const emptyCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        emptyCircle.setAttribute("cx", "120");
+        emptyCircle.setAttribute("cy", "120");
+        emptyCircle.setAttribute("r", "108");
+        emptyCircle.setAttribute("fill", "#e8edf3");
+        svg.appendChild(emptyCircle);
+    } else {
+        let angle = 0;
+        items.forEach((item, index) => {
+            const value = Number(item.dataset.value || 0);
+            if (value <= 0) return;
+
+            const endAngle = angle + (value / total) * 360;
+            const isFullCircle = endAngle - angle >= 359.999;
+            const sector = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                isFullCircle ? "circle" : "path"
+            );
+            if (isFullCircle) {
+                sector.setAttribute("cx", "120");
+                sector.setAttribute("cy", "120");
+                sector.setAttribute("r", "108");
+            } else {
+                sector.setAttribute("d", sectorPath(angle, endAngle));
+            }
+            sector.setAttribute("fill", colors[index % colors.length]);
+            sector.setAttribute("class", "payment-pie-sector");
+            sector.setAttribute("tabindex", "0");
+            sector.setAttribute("aria-label", `${item.dataset.month}: ${formatCurrency(value)}`);
+
+            const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+            title.textContent = `${item.dataset.month}: ${formatCurrency(value)}`;
+            sector.appendChild(title);
+
+            sector.addEventListener("mouseenter", () => showValue(item));
+            sector.addEventListener("mouseleave", () => {
+                items.forEach((legendItem) => legendItem.classList.remove("is-active"));
+                resetCenter();
+            });
+            sector.addEventListener("focus", () => showValue(item));
+            sector.addEventListener("blur", () => {
+                items.forEach((legendItem) => legendItem.classList.remove("is-active"));
+                resetCenter();
+            });
+
+            svg.appendChild(sector);
+            angle = endAngle;
+
+            item.addEventListener("mouseenter", () => showValue(item));
+            item.addEventListener("mouseleave", () => {
+                item.classList.remove("is-active");
+                resetCenter();
+            });
+            item.addEventListener("focus", () => showValue(item));
+            item.addEventListener("blur", () => {
+                item.classList.remove("is-active");
+                resetCenter();
+            });
+        });
+    }
+
+    resetCenter();
+})();
 </script>
 
 <script src="{% static 'js/account-card.js' %}?v=1" defer></script>

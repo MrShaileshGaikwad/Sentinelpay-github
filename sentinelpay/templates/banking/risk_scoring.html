@@ -1,0 +1,157 @@
+{% extends "banking/base.html" %}
+{% load static %}
+
+{% block title %}Risk scoring · SentinelPay{% endblock %}
+
+{% block content %}
+<header class="page-heading analytics-page-heading">
+  <div>
+    <p class="eyebrow">Customer-scoped analytics · stored fraud decisions</p>
+    <h1 class="page-title">Risk scoring</h1>
+    <p class="page-subtitle">Review your assessed payment risk and the decisions recorded by SentinelPay's deterministic fraud rules.</p>
+    <p class="section-caption">Reporting period: {{ analytics.start_date }} to {{ analytics.end_date }}</p>
+  </div>
+  <div class="analytics-actions">
+    <a class="btn-outline-soft" href="{% url 'analytics-csv' %}?period={{ analytics.period }}&start_date={{ analytics.start_date }}&end_date={{ analytics.end_date }}">Export CSV</a>
+    <button class="btn-outline-soft" type="button" data-print-report>Save as PDF</button>
+  </div>
+</header>
+
+<form class="analytics-period-form" method="get" action="{% url 'risk-scoring' %}">
+  <label for="risk-period">Reporting period</label>
+  <select id="risk-period" name="period">
+    {% for value, label in analytics.period_options %}
+    <option value="{{ value }}" {% if analytics.period == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label class="period-date-field" {% if analytics.period != 'custom' %}hidden{% endif %}>
+    From <input type="date" name="start_date" value="{{ analytics.start_date }}">
+  </label>
+  <label class="period-date-field" {% if analytics.period != 'custom' %}hidden{% endif %}>
+    To <input type="date" name="end_date" value="{{ analytics.end_date }}">
+  </label>
+  <button type="submit" class="btn btn-primary">Apply</button>
+</form>
+
+<section class="risk-summary-grid" aria-label="Risk scoring summary">
+  <article class="panel risk-summary-card">
+    <span class="metric-label">High-risk exposure</span>
+    <strong class="metric-value">₹{{ analytics.high_risk_exposure|default:"0.00"|floatformat:2 }}</strong>
+    <span class="metric-foot">
+      Payments scored 60–100 in this period.
+      {% if analytics.high_risk_change != None %}{{ analytics.high_risk_change|floatformat:1 }}% vs previous period{% else %}No prior-period baseline{% endif %}
+    </span>
+  </article>
+  <article class="panel risk-summary-card">
+    <span class="metric-label">Average risk score</span>
+    <strong class="metric-value">{{ analytics.average_score|floatformat:1 }}<small>/100</small></strong>
+    <span class="metric-foot">{% if analytics.average_score < 30 %}Within the low-risk score band{% else %}Above the low-risk score band{% endif %} · fraud-assessed only</span>
+  </article>
+  <article class="panel risk-summary-card">
+    <span class="metric-label">Active policy rules</span>
+    <strong class="metric-value">{{ analytics.active_rule_count }}</strong>
+    <span class="metric-foot">Ruleset {{ analytics.ruleset_version }}</span>
+  </article>
+</section>
+
+<section class="customer-analytics-grid risk-analytics-grid">
+  <article class="panel analytics-chart-panel">
+    <div class="chart-header-line">
+      <div><strong>Risk activity trend</strong><span>Daily transaction counts and payments requiring review</span></div>
+      <div class="analytics-legend">
+        <span><i class="legend-volume"></i> Transactions</span>
+        <span><i class="legend-flagged"></i> Reviewed</span>
+      </div>
+    </div>
+    {% if analytics.summary.total %}
+    <div class="analytics-line-chart-wrap">
+      <svg class="analytics-line-chart"
+           viewBox="0 0 760 280"
+           role="group"
+           aria-label="Daily transaction and reviewed-payment trends"
+           data-second-series="reviewed"
+           data-analytics-line-chart></svg>
+    </div>
+    <div class="analytics-point-detail" data-activity-detail role="status" aria-live="polite">
+      Select a chart point to see risk details for that date.
+    </div>
+    {% else %}
+    <p class="analytics-empty-state">No payments were recorded during this period.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel analytics-risk-panel">
+    <div class="chart-header-line">
+      <div><strong>Risk distribution</strong><span>{{ analytics.assessed_count }} assessed payment{{ analytics.assessed_count|pluralize }}</span></div>
+    </div>
+    <div class="risk-pie-layout">
+      <div class="risk-pie-visual">
+        <svg class="risk-pie-chart"
+             viewBox="0 0 240 240"
+             role="group"
+             aria-label="Fraud-assessed payment distribution by risk category"
+             data-risk-pie-chart></svg>
+        <div class="risk-pie-summary" data-risk-pie-summary>
+          {{ analytics.assessed_count }} assessed payment{{ analytics.assessed_count|pluralize }}
+        </div>
+      </div>
+      <div class="risk-pie-legend">
+        <button class="risk-pie-legend-item risk-pie-color-all"
+                type="button"
+                data-risk-key="ALL"
+                data-risk-filter="ALL"
+                aria-pressed="false">
+          <span class="risk-pie-swatch" aria-hidden="true"></span>
+          <span>All assessed risk levels</span>
+          <strong>{{ analytics.assessed_count }}</strong>
+          <small>100%</small>
+        </button>
+        {% for band in analytics.distribution %}
+        <button class="risk-pie-legend-item risk-pie-color-{{ band.key|lower }}"
+                type="button"
+                data-risk-key="{{ band.key }}"
+                data-risk-filter="{{ band.key }}"
+                aria-pressed="false">
+          <span class="risk-pie-swatch" aria-hidden="true"></span>
+          <span>{{ band.label }}</span>
+          <strong>{{ band.count }}</strong>
+          <small>{{ band.width }}%</small>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="analytics-policy-note">Risk categories follow the existing configured policy: Low 0–29, Medium 30–59, High 60–79, Critical 80–100. The model's scores are rule points, not calibrated fraud probabilities.</p>
+  </article>
+</section>
+
+<section class="panel risk-transactions-panel" aria-labelledby="risk-transaction-list-title">
+  <div class="section-heading">
+    <div>
+      <h2 class="section-title" id="risk-transaction-list-title">Assessed transactions</h2>
+      <p class="section-caption" data-risk-filter-label>Showing up to 100 assessed payments from the selected period.</p>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>Transaction</th><th>Customer</th><th>Amount</th><th>Risk score</th><th>Date</th><th>Status</th><th>Risk category</th></tr></thead>
+      <tbody>
+      {% for item in analytics.risk_transactions %}
+      <tr data-risk-row="{{ item.risk_category }}">
+        <td><a class="payment-view" href="{% url 'payments:detail' public_ref=item.public_ref %}">{{ item.public_ref|truncatechars:14 }}</a></td>
+        <td>{{ item.customer__username }}</td>
+        <td>{{ item.currency }} {{ item.amount }}</td>
+        <td>{{ item.fraud_score }}/100</td>
+        <td>{{ item.created_at }}</td>
+        <td>{{ item.status }}</td>
+        <td><span class="risk-badge risk-{{ item.risk_category|lower }}">{{ item.risk_category }}</span></td>
+      </tr>
+      {% empty %}
+      <tr><td class="empty-state" colspan="7">No fraud-assessed payments exist for this period. Unassessed credits are excluded from risk analysis.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{ analytics.chart_points|json_script:"customer-analytics-data" }}
+{{ analytics.distribution|json_script:"risk-distribution-data" }}
+{% endblock %}

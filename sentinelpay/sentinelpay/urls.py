@@ -10,6 +10,8 @@ urlpatterns = [
     path("register/", banking_views.register, name="register"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("", banking_views.dashboard, name="dashboard"),
+    path("risk-scoring/", banking_views.risk_scoring, name="risk-scoring"),
+    path("analytics.csv", banking_views.analytics_csv, name="analytics-csv"),
     path("profile/", banking_views.customer_profile, name="customer-profile"),
     path("beneficiaries/", banking_views.beneficiary_list, name="beneficiary-list"),
     path(
