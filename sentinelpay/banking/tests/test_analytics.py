@@ -44,6 +44,8 @@ def test_dashboard_analytics_are_period_filtered_and_customer_scoped(
     response = client.get(reverse("dashboard"), {"period": "7d"})
 
     assert response.status_code == 200
+    assert b"data-analytics-line-chart" not in response.content
+    assert b"data-risk-pie-chart" in response.content
     analytics = response.context["analytics"]
     assert analytics["summary"]["total"] == 1
     assert analytics["summary"]["flagged"] == 1

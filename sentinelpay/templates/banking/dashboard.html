@@ -414,9 +414,9 @@
 
                         <dd>
 
-                            <span class="detail-status">
+                            <span class="detail-status detail-status-success">
 
-                                {{ customer_profile.get_kyc_status_display }}
+                                Done
 
                             </span>
 
@@ -457,6 +457,8 @@
     <!-- =====================================================
          ACCOUNTS
          ===================================================== -->
+
+    <div class="account-analytics-row">
 
     <section class="dashboard-section account-section"
              aria-labelledby="accounts-heading">
@@ -678,7 +680,7 @@
         <div class="section-heading dashboard-section-heading">
             <div>
                 <p class="section-kicker">CUSTOMER ANALYTICS</p>
-                <h2 class="section-title" id="analytics-overview-title">Transaction activity</h2>
+                <h2 class="section-title" id="analytics-overview-title">Risk analytics</h2>
                 <p class="section-caption">Charts and risk summaries include only your payment records.</p>
                 <p class="section-caption">Reporting period: {{ analytics.start_date }} to {{ analytics.end_date }}</p>
             </div>
@@ -705,31 +707,7 @@
             <button type="submit" class="btn btn-primary">Apply</button>
         </form>
 
-        <div class="customer-analytics-grid">
-            <article class="panel analytics-chart-panel">
-                <div class="chart-header-line">
-                    <div><strong>Transaction activity</strong><span>Daily transaction count and items flagged for review</span></div>
-                    <div class="analytics-legend">
-                        <span><i class="legend-volume"></i> Transactions</span>
-                        <span><i class="legend-flagged"></i> Flagged</span>
-                    </div>
-                </div>
-                {% if analytics.summary.total %}
-                <div class="analytics-line-chart-wrap">
-                    <svg class="analytics-line-chart"
-                         viewBox="0 0 760 280"
-                         role="group"
-                         aria-label="Daily transaction and flagged-payment trends"
-                         data-analytics-line-chart></svg>
-                </div>
-                <div class="analytics-point-detail" data-activity-detail role="status" aria-live="polite">
-                    Select a chart point to see its date-specific activity.
-                </div>
-                {% else %}
-                <p class="analytics-empty-state">No payments were recorded during this period.</p>
-                {% endif %}
-            </article>
-
+        <div class="customer-analytics-grid risk-only-analytics-grid">
             <article class="panel analytics-risk-panel">
                 <div class="chart-header-line">
                     <div><strong>Risk distribution</strong><span>{{ analytics.assessed_count }} fraud-assessed payment{{ analytics.assessed_count|pluralize }}</span></div>
@@ -762,9 +740,10 @@
                 <a class="payment-view" href="{% url 'risk-scoring' %}?period={{ analytics.period }}&start_date={{ analytics.start_date }}&end_date={{ analytics.end_date }}">View Risk Analytics →</a>
             </article>
         </div>
-        {{ analytics.chart_points|json_script:"customer-analytics-data" }}
         {{ analytics.distribution|json_script:"risk-distribution-data" }}
     </section>
+
+    </div>
 
     <!-- =====================================================
          PAYMENT ACTIVITY
@@ -844,32 +823,29 @@
             </div>
 
 
-            <div class="payment-pie-layout"
-                 id="monthly-payment-pie"
+            <div class="payment-bar-layout"
+                 id="monthly-payment-chart"
                  role="group"
                  aria-label="Successful payment totals for the last six months">
-                <div class="payment-pie-wrap">
-                    <svg class="payment-pie-chart"
-                         viewBox="0 0 240 240"
-                         aria-hidden="true"></svg>
-                    <div class="payment-pie-center" aria-live="polite">
-                        <span class="payment-pie-center-label">Total</span>
-                        <strong class="payment-pie-center-value">₹{{ monthly_spend|floatformat:0 }}</strong>
+                <div class="payment-bar-chart" aria-label="Monthly spending bar chart">
+                    <div class="payment-bar-grid" aria-hidden="true">
+                        <span></span><span></span><span></span><span></span><span></span>
                     </div>
-                </div>
-
-                <div class="payment-pie-legend">
+                    <div class="payment-bar-items">
                     {% for month in monthly_activity %}
                     <button type="button"
-                            class="payment-pie-legend-item pie-data-item"
+                            class="payment-bar-item"
                             data-month="{{ month.label }}"
                             data-value="{{ month.spend }}"
                             data-index="{{ forloop.counter0 }}">
-                        <span class="payment-pie-swatch pie-color-{{ forloop.counter0 }}" aria-hidden="true"></span>
-                        <span class="payment-pie-label">{{ month.label }}</span>
-                        <strong>₹{{ month.spend|floatformat:0 }}</strong>
+                        <span class="payment-bar-value">₹{{ month.spend|floatformat:0 }}</span>
+                        <span class="payment-bar-track">
+                            <span class="payment-bar-fill bar-color-{{ forloop.counter0 }}"></span>
+                        </span>
+                        <strong class="payment-bar-label">{{ month.label }}</strong>
                     </button>
                     {% endfor %}
+                    </div>
                 </div>
             </div>
 
@@ -1804,117 +1780,24 @@
 
 <script>
 (() => {
-    const pie = document.getElementById("monthly-payment-pie");
-    if (!pie) return;
+    const chart = document.getElementById("monthly-payment-chart");
+    if (!chart) return;
 
-    const items = Array.from(pie.querySelectorAll(".pie-data-item"));
-    const svg = pie.querySelector(".payment-pie-chart");
-    const centerLabel = pie.querySelector(".payment-pie-center-label");
-    const centerValue = pie.querySelector(".payment-pie-center-value");
-    const colors = ["#0f766e", "#14b8a6", "#38bdf8", "#6366f1", "#f59e0b", "#ec4899"];
-    const total = items.reduce((sum, item) => sum + Number(item.dataset.value || 0), 0);
+    const items = Array.from(chart.querySelectorAll(".payment-bar-item"));
+    const values = items.map((item) => Number(item.dataset.value || 0));
+    const maxValue = Math.max(...values, 1);
 
-    const formatCurrency = (value) => {
-        return "₹" + new Intl.NumberFormat("en-IN", {
-            maximumFractionDigits: 0
-        }).format(value);
-    };
+    const formatCurrency = (value) => "₹" + new Intl.NumberFormat("en-IN", {
+        maximumFractionDigits: 0
+    }).format(value);
 
-    const polarPoint = (center, radius, angle) => {
-        const radians = (angle - 90) * Math.PI / 180;
-        return {
-            x: center + radius * Math.cos(radians),
-            y: center + radius * Math.sin(radians)
-        };
-    };
-
-    const sectorPath = (startAngle, endAngle) => {
-        const start = polarPoint(120, 108, endAngle);
-        const end = polarPoint(120, 108, startAngle);
-        const largeArc = endAngle - startAngle <= 180 ? 0 : 1;
-        return [
-            "M 120 120",
-            `L ${start.x} ${start.y}`,
-            `A 108 108 0 ${largeArc} 0 ${end.x} ${end.y}`,
-            "Z"
-        ].join(" ");
-    };
-
-    const resetCenter = () => {
-        centerLabel.textContent = "Total";
-        centerValue.textContent = formatCurrency(total);
-    };
-
-    const showValue = (item) => {
-        centerLabel.textContent = item.dataset.month;
-        centerValue.textContent = formatCurrency(Number(item.dataset.value || 0));
-        items.forEach((legendItem) => legendItem.classList.remove("is-active"));
-        item.classList.add("is-active");
-    };
-
-    if (total <= 0) {
-        const emptyCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        emptyCircle.setAttribute("cx", "120");
-        emptyCircle.setAttribute("cy", "120");
-        emptyCircle.setAttribute("r", "108");
-        emptyCircle.setAttribute("fill", "#e8edf3");
-        svg.appendChild(emptyCircle);
-    } else {
-        let angle = 0;
-        items.forEach((item, index) => {
-            const value = Number(item.dataset.value || 0);
-            if (value <= 0) return;
-
-            const endAngle = angle + (value / total) * 360;
-            const isFullCircle = endAngle - angle >= 359.999;
-            const sector = document.createElementNS(
-                "http://www.w3.org/2000/svg",
-                isFullCircle ? "circle" : "path"
-            );
-            if (isFullCircle) {
-                sector.setAttribute("cx", "120");
-                sector.setAttribute("cy", "120");
-                sector.setAttribute("r", "108");
-            } else {
-                sector.setAttribute("d", sectorPath(angle, endAngle));
-            }
-            sector.setAttribute("fill", colors[index % colors.length]);
-            sector.setAttribute("class", "payment-pie-sector");
-            sector.setAttribute("tabindex", "0");
-            sector.setAttribute("aria-label", `${item.dataset.month}: ${formatCurrency(value)}`);
-
-            const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-            title.textContent = `${item.dataset.month}: ${formatCurrency(value)}`;
-            sector.appendChild(title);
-
-            sector.addEventListener("mouseenter", () => showValue(item));
-            sector.addEventListener("mouseleave", () => {
-                items.forEach((legendItem) => legendItem.classList.remove("is-active"));
-                resetCenter();
-            });
-            sector.addEventListener("focus", () => showValue(item));
-            sector.addEventListener("blur", () => {
-                items.forEach((legendItem) => legendItem.classList.remove("is-active"));
-                resetCenter();
-            });
-
-            svg.appendChild(sector);
-            angle = endAngle;
-
-            item.addEventListener("mouseenter", () => showValue(item));
-            item.addEventListener("mouseleave", () => {
-                item.classList.remove("is-active");
-                resetCenter();
-            });
-            item.addEventListener("focus", () => showValue(item));
-            item.addEventListener("blur", () => {
-                item.classList.remove("is-active");
-                resetCenter();
-            });
-        });
-    }
-
-    resetCenter();
+    items.forEach((item) => {
+        const value = Number(item.dataset.value || 0);
+        const fill = item.querySelector(".payment-bar-fill");
+        const height = value <= 0 ? 4 : Math.max(8, (value / maxValue) * 100);
+        fill.style.height = `${height}%`;
+        item.setAttribute("aria-label", `${item.dataset.month}: ${formatCurrency(value)}`);
+    });
 })();
 </script>
 

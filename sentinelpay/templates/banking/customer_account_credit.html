@@ -1,0 +1,46 @@
+{% extends "banking/base.html" %}
+{% block title %}Credit customer account · SentinelPay{% endblock %}
+{% block content %}
+<div class="form-shell account-credit-page">
+  <a class="back-link" href="{% url 'dashboard' %}"><span aria-hidden="true">←</span> Back to overview</a>
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Superuser operations</p>
+      <h1 class="page-title">Credit a customer account</h1>
+      <p class="page-subtitle">Add funds to an active account and record the transaction and audit event.</p>
+    </div>
+  </header>
+
+  <section class="panel account-credit-panel" aria-labelledby="account-credit-heading">
+    <div class="account-credit-intro">
+      <span class="account-credit-icon" aria-hidden="true">＋</span>
+      <div>
+        <h2 class="section-title" id="account-credit-heading">Credit details</h2>
+        <p class="section-caption">Choose the customer account and enter the amount to credit.</p>
+      </div>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>
+    {% endif %}
+
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="form-field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+          {{ field }}
+          {% if field.name == "account" %}
+            <div class="field-help">Only active customer accounts can receive credits.</div>
+          {% endif %}
+          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Credit account</button>
+        <a class="btn-outline-soft" href="{% url 'dashboard' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

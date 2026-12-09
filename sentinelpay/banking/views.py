@@ -3,8 +3,9 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Avg, Count, Q, Sum
@@ -18,6 +19,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import (
     BeneficiaryForm,
+    AdminAccountCreditForm,
     CustomerProfileForm,
     CustomerRegistrationForm,
     TransactionHistoryFilterForm,
@@ -32,8 +34,10 @@ from .models import (
 )
 from .security import account_number_fingerprint, encrypt_account_number
 from .services import INITIAL_ACCOUNT_CREDIT, credit_account
+from .services import AccountCreditError
 from payments.models import Payment
 from fraud_engine.engine import RULES, RULESET_VERSION
+from audit.models import AuditEvent
 
 
 def register(request):
@@ -81,6 +85,111 @@ def _customer_profile(user):
         },
     )
     return profile
+
+
+@login_required
+def administration(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+
+    section = request.GET.get("section", "overview")
+    if section not in {"overview", "users", "accounts", "transactions", "audit"}:
+        section = "overview"
+    search = request.GET.get("q", "").strip()
+    User = get_user_model()
+    page_obj = None
+
+    if section == "users":
+        records = User.objects.all().order_by("username")
+        if search:
+            records = records.filter(
+                Q(username__icontains=search)
+                | Q(email__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+        page_obj = Paginator(records, 25).get_page(request.GET.get("page"))
+    elif section == "accounts":
+        records = BankAccount.objects.select_related("owner").order_by("-created_at", "-pk")
+        if search:
+            records = records.filter(
+                Q(owner__username__icontains=search)
+                | Q(account_ref__icontains=search)
+            )
+        page_obj = Paginator(records, 25).get_page(request.GET.get("page"))
+    elif section == "transactions":
+        records = Transaction.objects.select_related("account__owner").order_by(
+            "-created_at", "-pk"
+        )
+        if search:
+            transaction_filter = (
+                Q(description__icontains=search)
+                | Q(account__owner__username__icontains=search)
+                | Q(transaction_type__icontains=search)
+            )
+            if search.isdigit():
+                transaction_filter |= Q(pk=int(search))
+            records = records.filter(transaction_filter)
+        page_obj = Paginator(records, 25).get_page(request.GET.get("page"))
+    elif section == "audit":
+        records = AuditEvent.objects.select_related("actor").order_by("-created_at", "-pk")
+        if search:
+            records = records.filter(
+                Q(actor__username__icontains=search)
+                | Q(action__icontains=search)
+                | Q(object_type__icontains=search)
+                | Q(object_id__icontains=search)
+            )
+        page_obj = Paginator(records, 25).get_page(request.GET.get("page"))
+
+    filter_params = request.GET.copy()
+    filter_params.pop("page", None)
+    return render(
+        request,
+        "banking/administration.html",
+        {
+            "section": section,
+            "search": search,
+            "page_obj": page_obj,
+            "filter_query": filter_params.urlencode(),
+            "user_count": User.objects.count(),
+            "account_count": BankAccount.objects.count(),
+            "transaction_count": Transaction.objects.count(),
+            "audit_count": AuditEvent.objects.count(),
+        },
+    )
+
+
+@login_required
+def customer_account_credit(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+
+    form = AdminAccountCreditForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            credit = credit_account(
+                account_id=form.cleaned_data["account"].pk,
+                amount=form.cleaned_data["amount"],
+                transaction_type=Transaction.Type.ADMIN_CREDIT,
+                description="Superuser account credit",
+                actor=request.user,
+            )
+        except (AccountCreditError, BankAccount.DoesNotExist) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                f"{credit.amount} {credit.currency} credited successfully "
+                f"to {credit.account.owner.get_username()}.",
+            )
+            return redirect("customer-account-credit")
+
+    return render(
+        request,
+        "banking/customer_account_credit.html",
+        {"form": form},
+    )
 
 
 def _reporting_period(request):
@@ -559,7 +668,7 @@ def transaction_history(request):
         transactions = filter_form.apply_to(transactions)
     else:
         transactions = transactions.none()
-    page_obj = Paginator(transactions, 25).get_page(request.GET.get("page"))
+    page_obj = Paginator(transactions, 50).get_page(request.GET.get("page"))
     filters = request.GET.copy()
     filters.pop("page", None)
     return render(

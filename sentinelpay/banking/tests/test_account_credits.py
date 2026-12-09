@@ -67,6 +67,63 @@ def test_superuser_credit_updates_balances_and_records_transaction_and_audit(
 
 
 @pytest.mark.django_db
+def test_native_superuser_credit_page_credits_account_and_records_audit(
+    client, customer, account
+):
+    admin_user = get_user_model().objects.create_superuser(
+        username="native-credit-admin",
+        email="native-admin@example.test",
+        password="Secure-Admin-Password-2026!",
+    )
+    client.force_login(admin_user)
+    url = reverse("customer-account-credit")
+
+    page = client.get(url)
+    assert page.status_code == 200
+    assert b"Superuser operations" in page.content
+    assert b"Simulated operation" not in page.content
+    assert b"Enter a positive amount. The account balance" not in page.content
+    assert b"No real money is moved" not in page.content
+    dashboard = client.get(reverse("dashboard"))
+    assert b"Credit customer account" not in dashboard.content
+    assert b">Administration<" in dashboard.content
+
+    response = client.post(url, {"account": account.pk, "amount": "1250.00"})
+
+    assert response.status_code == 302
+    assert response["Location"] == url
+    account.refresh_from_db()
+    assert account.balance == Decimal("251250.00")
+    assert account.ledger_balance == Decimal("251250.00")
+    credit = Transaction.objects.get(
+        transaction_type=Transaction.Type.ADMIN_CREDIT
+    )
+    assert credit.account == account
+    assert credit.amount == Decimal("1250.00")
+    assert AuditEvent.objects.filter(
+        action="ADMIN_ACCOUNT_CREDITED",
+        object_type="Transaction",
+        object_id=str(credit.pk),
+        actor=admin_user,
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_native_account_credit_page_is_for_superusers_only(client, customer, account):
+    client.force_login(customer)
+
+    response = client.get(reverse("customer-account-credit"))
+
+    assert response.status_code == 403
+    dashboard = client.get(reverse("dashboard"))
+    assert b"Credit customer account" not in dashboard.content
+    assert b"Django administration" not in dashboard.content
+    assert not Transaction.objects.filter(
+        transaction_type=Transaction.Type.ADMIN_CREDIT
+    ).exists()
+
+
+@pytest.mark.django_db
 def test_customer_cannot_access_or_submit_admin_credit(client, customer, account):
     client.force_login(customer)
     url = reverse("admin:banking_bankaccount_direct_credit")

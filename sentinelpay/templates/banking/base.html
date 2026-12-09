@@ -10,7 +10,7 @@
 
     <title>{% block title %}SentinelPay{% endblock %}</title>
 
-    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=36">
+    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=37">
 </head>
 
 <body class="{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'register' %}auth-login{% endif %}">
@@ -205,9 +205,9 @@
                 {% endif %}
 
                 {% if user.is_superuser %}
-                <a class="workspace-link" href="{% url 'admin:banking_bankaccount_direct_credit' %}">
-                    <span class="workspace-icon" aria-hidden="true">＋</span>
-                    <span>Credit customer account</span>
+                <a class="workspace-link" href="{% url 'administration' %}">
+                    <span class="workspace-icon" aria-hidden="true">⚙</span>
+                    <span>Administration</span>
                 </a>
                 {% endif %}
 

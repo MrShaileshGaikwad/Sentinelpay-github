@@ -11,16 +11,16 @@
 </header>
 
 <section class="metric-grid" aria-label="Transaction monitoring metrics">
-  <article class="metric-card"><span class="metric-label">Transactions</span><strong class="metric-value">{{ metrics.total }}</strong><span class="metric-foot">All recorded transaction rows</span></article>
-  <article class="metric-card"><span class="metric-label">Successful</span><strong class="metric-value">{{ metrics.succeeded }}</strong><span class="metric-foot">Completed successfully</span></article>
-  <article class="metric-card"><span class="metric-label">Failed</span><strong class="metric-value">{{ metrics.failed }}</strong><span class="metric-foot">Technical or simulator failure</span></article>
-  <article class="metric-card"><span class="metric-label">Pending</span><strong class="metric-value">{{ metrics.pending }}</strong><span class="metric-foot">Submitted or unresolved</span></article>
-  <article class="metric-card"><span class="metric-label">Suspicious</span><strong class="metric-value">{{ metrics.suspicious }}</strong><span class="metric-foot">Fraud decision or score requires attention</span></article>
-  <article class="metric-card"><span class="metric-label">REVIEW-HOLD</span><strong class="metric-value">{{ metrics.held }}</strong><span class="metric-foot">No debit posted</span></article>
-  <article class="metric-card"><span class="metric-label">High risk</span><strong class="metric-value">{{ metrics.high_risk }}</strong><span class="metric-foot">Risk score 60–79</span></article>
-  <article class="metric-card"><span class="metric-label">Investigation required</span><strong class="metric-value">{{ metrics.investigation_required }}</strong><span class="metric-foot">Flagged, held, or declined</span></article>
-  <article class="metric-card"><span class="metric-label">Total transaction amount</span><strong class="metric-value">{{ metrics.total_amount|floatformat:2 }}</strong><span class="metric-foot">Across recorded transaction rows</span></article>
-  <article class="metric-card"><span class="metric-label">Average fraud score</span><strong class="metric-value">{{ metrics.average_risk_score|floatformat:1 }}/100</strong><span class="metric-foot">Fraud-evaluated payments only</span></article>
+  <article class="monitor-metric monitor-metric-total"><span class="monitor-metric-icon">▦</span><div><span class="metric-label">Transactions</span><strong class="metric-value">{{ metrics.total }}</strong><span class="metric-foot">All recorded rows</span></div></article>
+  <article class="monitor-metric monitor-metric-success"><span class="monitor-metric-icon">✓</span><div><span class="metric-label">Successful</span><strong class="metric-value">{{ metrics.succeeded }}</strong><span class="metric-foot">Completed successfully</span></div></article>
+  <article class="monitor-metric monitor-metric-failed"><span class="monitor-metric-icon">×</span><div><span class="metric-label">Failed</span><strong class="metric-value">{{ metrics.failed }}</strong><span class="metric-foot">Simulator failure</span></div></article>
+  <article class="monitor-metric monitor-metric-pending"><span class="monitor-metric-icon">◷</span><div><span class="metric-label">Pending</span><strong class="metric-value">{{ metrics.pending }}</strong><span class="metric-foot">Submitted or unresolved</span></div></article>
+  <article class="monitor-metric monitor-metric-suspicious"><span class="monitor-metric-icon">!</span><div><span class="metric-label">Suspicious</span><strong class="metric-value">{{ metrics.suspicious }}</strong><span class="metric-foot">Needs attention</span></div></article>
+  <article class="monitor-metric monitor-metric-held"><span class="monitor-metric-icon">Ⅱ</span><div><span class="metric-label">REVIEW-HOLD</span><strong class="metric-value">{{ metrics.held }}</strong><span class="metric-foot">No debit posted</span></div></article>
+  <article class="monitor-metric monitor-metric-risk"><span class="monitor-metric-icon">△</span><div><span class="metric-label">High risk</span><strong class="metric-value">{{ metrics.high_risk }}</strong><span class="metric-foot">Risk score 60–79</span></div></article>
+  <article class="monitor-metric monitor-metric-investigation"><span class="monitor-metric-icon">◎</span><div><span class="metric-label">Investigation</span><strong class="metric-value">{{ metrics.investigation_required }}</strong><span class="metric-foot">Flagged or declined</span></div></article>
+  <article class="monitor-metric monitor-metric-amount"><span class="monitor-metric-icon">₹</span><div><span class="metric-label">Total amount</span><strong class="metric-value">₹{{ metrics.total_amount|floatformat:2 }}</strong><span class="metric-foot">Across transaction rows</span></div></article>
+  <article class="monitor-metric monitor-metric-score"><span class="monitor-metric-icon">%</span><div><span class="metric-label">Average fraud score</span><strong class="metric-value">{{ metrics.average_risk_score|floatformat:1 }}<small>/100</small></strong><span class="metric-foot">Fraud-evaluated payments</span></div></article>
 </section>
 
 <section class="panel risk-distribution-panel" aria-labelledby="risk-distribution-title">
@@ -67,6 +67,19 @@
         </tbody>
       </table>
     </div>
+    {% if attention_transactions.paginator.num_pages > 1 %}
+    <nav class="pagination-wrap" aria-label="Needs attention pages">
+      <span>Page {{ attention_transactions.number }} of {{ attention_transactions.paginator.num_pages }}</span>
+      <div class="pagination-actions">
+        {% if attention_transactions.has_previous %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}attention_page={{ attention_transactions.previous_page_number }}">Previous</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>{% endif %}
+        {% if attention_transactions.has_next %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}attention_page={{ attention_transactions.next_page_number }}">Next</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </div>
 </section>
 
@@ -95,6 +108,19 @@
         </tbody>
       </table>
     </div>
+    {% if cases.paginator.num_pages > 1 %}
+    <nav class="pagination-wrap" aria-label="Fraud case pages">
+      <span>Page {{ cases.number }} of {{ cases.paginator.num_pages }}</span>
+      <div class="pagination-actions">
+        {% if cases.has_previous %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}cases_page={{ cases.previous_page_number }}">Previous</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>{% endif %}
+        {% if cases.has_next %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}cases_page={{ cases.next_page_number }}">Next</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </div>
 </section>
 
@@ -123,6 +149,19 @@
         </tbody>
       </table>
     </div>
+    {% if recent_transactions.paginator.num_pages > 1 %}
+    <nav class="pagination-wrap" aria-label="Recent transaction pages">
+      <span>Page {{ recent_transactions.number }} of {{ recent_transactions.paginator.num_pages }}</span>
+      <div class="pagination-actions">
+        {% if recent_transactions.has_previous %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}recent_page={{ recent_transactions.previous_page_number }}">Previous</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>{% endif %}
+        {% if recent_transactions.has_next %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}recent_page={{ recent_transactions.next_page_number }}">Next</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </div>
 </section>
 
@@ -162,6 +201,19 @@
         </tbody>
       </table>
     </div>
+    {% if transactions.paginator.num_pages > 1 %}
+    <nav class="pagination-wrap" aria-label="Filtered transaction pages">
+      <span>Page {{ transactions.number }} of {{ transactions.paginator.num_pages }}</span>
+      <div class="pagination-actions">
+        {% if transactions.has_previous %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ transactions.previous_page_number }}">Previous</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>{% endif %}
+        {% if transactions.has_next %}
+          <a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ transactions.next_page_number }}">Next</a>
+        {% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </div>
 </section>
 {% endblock %}

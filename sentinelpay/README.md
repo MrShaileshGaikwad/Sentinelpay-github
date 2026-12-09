@@ -18,7 +18,7 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 - Append-only payment lifecycle and fraud audit events.
 - Staff-only fraud monitoring and case review. Payments held or rejected by fraud policy create a review case; reviewers can assign themselves, update the case status, and record an audited note.
 - Customer-scoped payment history and CSV statement, plus transaction history including clearly labelled imported MyBank activity.
-- Customer-scoped transaction and fraud analytics with 7/30/90-day or custom date ranges, interactive daily trend charts, risk distribution, a dedicated Risk Scoring page, CSV export, and print-to-PDF.
+- Customer-scoped transaction and fraud analytics with 7/30/90-day or custom date ranges, an interactive Risk Scoring trend, risk distribution, a dedicated Risk Scoring page, CSV export, and print-to-PDF.
 - Responsive navy-and-teal workspace with account activity visualizations, payment progress and screening timelines, keyboard focus indicators, reduced-motion support, and a print-friendly payment receipt. Charts and risk indicators render persisted backend values.
 
 ## Project documents

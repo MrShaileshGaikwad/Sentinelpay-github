@@ -1,0 +1,140 @@
+{% extends "banking/base.html" %}
+{% block title %}Administration · SentinelPay{% endblock %}
+{% block content %}
+<header class="page-heading administration-heading">
+  <div>
+    <p class="eyebrow">Restricted operations workspace</p>
+    <h1 class="page-title">Administration</h1>
+    <p class="page-subtitle">Manage and review users, accounts, transaction records, and audit activity.</p>
+  </div>
+  <a class="btn btn-primary" href="{% url 'customer-account-credit' %}">Credit customer account <span aria-hidden="true">→</span></a>
+</header>
+
+<section class="administration-overview" aria-label="Administration summary">
+  <a class="administration-stat" href="{% url 'administration' %}?section=users">
+    <span class="administration-stat-icon administration-users-icon" aria-hidden="true">◎</span>
+    <span><small>Users</small><strong>{{ user_count }}</strong></span>
+  </a>
+  <a class="administration-stat" href="{% url 'administration' %}?section=accounts">
+    <span class="administration-stat-icon administration-accounts-icon" aria-hidden="true">▣</span>
+    <span><small>Customer accounts</small><strong>{{ account_count }}</strong></span>
+  </a>
+  <a class="administration-stat" href="{% url 'administration' %}?section=transactions">
+    <span class="administration-stat-icon administration-transactions-icon" aria-hidden="true">⇄</span>
+    <span><small>Transactions</small><strong>{{ transaction_count }}</strong></span>
+  </a>
+  <a class="administration-stat" href="{% url 'administration' %}?section=audit">
+    <span class="administration-stat-icon administration-audit-icon" aria-hidden="true">✓</span>
+    <span><small>Audit events</small><strong>{{ audit_count }}</strong></span>
+  </a>
+</section>
+
+<nav class="administration-tabs" aria-label="Administration sections">
+  <a class="{% if section == 'overview' %}is-active{% endif %}" href="{% url 'administration' %}">Overview</a>
+  <a class="{% if section == 'users' %}is-active{% endif %}" href="{% url 'administration' %}?section=users">Users</a>
+  <a class="{% if section == 'accounts' %}is-active{% endif %}" href="{% url 'administration' %}?section=accounts">Accounts</a>
+  <a class="{% if section == 'transactions' %}is-active{% endif %}" href="{% url 'administration' %}?section=transactions">Transactions</a>
+  <a class="{% if section == 'audit' %}is-active{% endif %}" href="{% url 'administration' %}?section=audit">Audit log</a>
+</nav>
+
+{% if section == "overview" %}
+<section class="administration-welcome panel">
+  <div>
+    <p class="section-kicker">OPERATIONS</p>
+    <h2 class="section-title">Project administration</h2>
+    <p class="section-caption">Choose a workspace above to search and review records. Lists are read-only; account credits are recorded through the dedicated credit workflow.</p>
+  </div>
+  <a class="btn-outline-soft" href="{% url 'customer-account-credit' %}">Open account credit</a>
+</section>
+{% else %}
+<section class="administration-records" aria-labelledby="administration-records-title">
+  <div class="section-heading">
+    <div>
+      <h2 class="section-title" id="administration-records-title">{% if section == "users" %}Users{% elif section == "accounts" %}Customer accounts{% elif section == "transactions" %}Transactions{% else %}Audit log{% endif %}</h2>
+      <p class="section-caption">{{ page_obj.paginator.count }} records · showing {{ page_obj.start_index }}–{{ page_obj.end_index }}</p>
+    </div>
+  </div>
+
+  <form class="administration-search panel" method="get">
+    <input type="hidden" name="section" value="{{ section }}">
+    <label class="visually-hidden" for="administration-search-input">Search {{ section }}</label>
+    <input id="administration-search-input" type="search" name="q" value="{{ search }}" placeholder="{% if section == 'users' %}Search username, name, or email{% elif section == 'accounts' %}Search account or owner{% elif section == 'transactions' %}Search transaction, description, or owner{% else %}Search actor, action, or record{% endif %}">
+    <button class="btn btn-primary" type="submit">Search</button>
+    <a class="btn-outline-soft" href="{% url 'administration' %}?section={{ section }}">Clear</a>
+  </form>
+
+  <div class="panel table-panel administration-table-panel">
+    <div class="table-responsive">
+      <table class="table align-middle">
+        {% if section == "users" %}
+        <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Access</th><th>Account status</th><th>Joined</th></tr></thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr>
+            <td><strong>{{ item.get_username }}</strong></td>
+            <td>{{ item.get_full_name|default:"—" }}</td>
+            <td>{{ item.email|default:"—" }}</td>
+            <td>{% if item.is_superuser %}<span class="administration-badge badge-admin">Superuser</span>{% elif item.is_staff %}<span class="administration-badge badge-staff">Staff</span>{% else %}<span class="administration-badge badge-customer">Customer</span>{% endif %}</td>
+            <td>{% if item.is_active %}<span class="administration-badge badge-active">Active</span>{% else %}<span class="administration-badge badge-inactive">Inactive</span>{% endif %}</td>
+            <td>{{ item.date_joined|date:"d M Y" }}</td>
+          </tr>
+          {% empty %}<tr><td class="empty-state" colspan="6">No users found.</td></tr>{% endfor %}
+        </tbody>
+        {% elif section == "accounts" %}
+        <thead><tr><th>Owner</th><th>Account</th><th>Type</th><th>Status</th><th class="text-end">Available balance</th><th class="text-end">Ledger balance</th></tr></thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr>
+            <td><strong>{{ item.owner.get_username }}</strong></td>
+            <td>{{ item.masked_ref }}</td>
+            <td>{{ item.get_account_type_display }}</td>
+            <td>{{ item.get_account_status_display }}</td>
+            <td class="text-end">{{ item.balance|floatformat:2 }} {{ item.currency }}</td>
+            <td class="text-end">{{ item.ledger_balance|floatformat:2 }} {{ item.currency }}</td>
+          </tr>
+          {% empty %}<tr><td class="empty-state" colspan="6">No accounts found.</td></tr>{% endfor %}
+        </tbody>
+        {% elif section == "transactions" %}
+        <thead><tr><th>Record ID</th><th>Customer</th><th>Type / description</th><th>Amount</th><th>Status</th><th>Recorded</th></tr></thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr>
+            <td><span class="administration-record-id">#{{ item.pk }}</span></td>
+            <td>{{ item.account.owner.get_username }}</td>
+            <td><strong>{{ item.get_transaction_type_display }}</strong><span class="administration-subtext">{{ item.description|default:"—" }}</span></td>
+            <td>{{ item.amount|floatformat:2 }} {{ item.currency }}</td>
+            <td>{{ item.get_transaction_status_display }}</td>
+            <td>{{ item.created_at|date:"d M Y · H:i" }}</td>
+          </tr>
+          {% empty %}<tr><td class="empty-state" colspan="6">No transactions found.</td></tr>{% endfor %}
+        </tbody>
+        {% else %}
+        <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Record</th><th>Correlation</th><th>Details</th></tr></thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr>
+            <td>{{ item.created_at|date:"d M Y · H:i:s" }}</td>
+            <td>{{ item.actor.get_username|default:"System" }}</td>
+            <td><strong>{{ item.action }}</strong></td>
+            <td>{{ item.object_type|default:"—" }}{% if item.object_id %} · {{ item.object_id }}{% endif %}</td>
+            <td>{{ item.correlation_id|default:"—" }}</td>
+            <td><details class="administration-metadata"><summary>View</summary><pre>{{ item.metadata }}</pre></details></td>
+          </tr>
+          {% empty %}<tr><td class="empty-state" colspan="6">No audit events found.</td></tr>{% endfor %}
+        </tbody>
+        {% endif %}
+      </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="pagination-wrap" aria-label="Administration record pages">
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      <div class="pagination-actions">
+        {% if page_obj.has_previous %}<a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>{% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Previous</span>{% endif %}
+        {% if page_obj.has_next %}<a class="btn-outline-soft" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>{% else %}<span class="btn-outline-soft is-disabled" aria-disabled="true">Next</span>{% endif %}
+      </div>
+    </nav>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

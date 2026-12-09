@@ -359,16 +359,34 @@ def fraud_center(request):
                 Transaction.Status.REJECTED,
             ]
         )
-    ).order_by("-created_at", "-pk")[:10]
+    ).order_by("-created_at", "-pk")
+
+    attention_page = Paginator(attention_transactions, 5).get_page(
+        request.GET.get("attention_page")
+    )
+    cases_page = Paginator(
+        cases.order_by("-created_at", "-pk"), 5
+    ).get_page(request.GET.get("cases_page"))
+    recent_page = Paginator(
+        transaction_queryset.order_by("-created_at", "-pk"), 5
+    ).get_page(request.GET.get("recent_page"))
+    transactions_page = Paginator(
+        transactions.order_by("-created_at", "-pk"), 5
+    ).get_page(request.GET.get("page"))
+
+    filter_params = request.GET.copy()
+    for param in ("page", "attention_page", "cases_page", "recent_page"):
+        filter_params.pop(param, None)
+
     return render(request, "payments/fraud_center.html", {
-        "transactions": transactions.order_by("-created_at", "-pk")[:50],
-        "attention_transactions": attention_transactions,
-        "recent_transactions": transaction_queryset.order_by("-created_at", "-pk")[:10],
-        "cases": cases[:20],
+        "transactions": transactions_page,
+        "attention_transactions": attention_page,
+        "recent_transactions": recent_page,
+        "cases": cases_page,
         "metrics": counts,
         "risk_distribution": risk_distribution,
         "filter_form": filter_form,
-        "filter_query": request.GET.urlencode(),
+        "filter_query": filter_params.urlencode(),
     })
 
 

@@ -13,6 +13,16 @@ urlpatterns = [
     path("risk-scoring/", banking_views.risk_scoring, name="risk-scoring"),
     path("analytics.csv", banking_views.analytics_csv, name="analytics-csv"),
     path("profile/", banking_views.customer_profile, name="customer-profile"),
+    path(
+        "operations/account-credit/",
+        banking_views.customer_account_credit,
+        name="customer-account-credit",
+    ),
+    path(
+        "operations/",
+        banking_views.administration,
+        name="administration",
+    ),
     path("beneficiaries/", banking_views.beneficiary_list, name="beneficiary-list"),
     path(
         "beneficiaries/add/",

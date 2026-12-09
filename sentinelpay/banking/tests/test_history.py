@@ -258,7 +258,7 @@ def test_transaction_status_filter_is_independent_from_fraud_decision(
 @pytest.mark.django_db
 def test_history_pagination_starts_on_first_page_when_filters_are_submitted(client, customer, account):
     now = timezone.now()
-    for offset in range(26):
+    for offset in range(51):
         create_transaction(account, when=now - timedelta(minutes=offset))
     client.force_login(customer)
 
@@ -273,3 +273,18 @@ def test_history_pagination_starts_on_first_page_when_filters_are_submitted(clie
 
     assert second_page.context["page_obj"].number == 2
     assert filtered.context["page_obj"].number == 1
+
+
+@pytest.mark.django_db
+def test_history_shows_all_29_records_without_extra_page(client, customer, account):
+    now = timezone.now()
+    for offset in range(29):
+        create_transaction(account, when=now - timedelta(days=offset))
+    client.force_login(customer)
+
+    response = client.get(reverse("transaction-history"))
+
+    assert response.status_code == 200
+    assert response.context["page_obj"].paginator.count == 29
+    assert response.context["page_obj"].paginator.num_pages == 1
+    assert len(response.context["page_obj"]) == 29
