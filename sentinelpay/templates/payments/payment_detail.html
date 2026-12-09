@@ -28,8 +28,9 @@
         <div class="detail-row"><dt>From account</dt><dd>{{ payment.source_account.masked_ref }}</dd></div>
         <div class="detail-row"><dt>Recipient</dt><dd>{{ payment.beneficiary.name|default:payment.merchant_code }}</dd></div>
         <div class="detail-row"><dt>Payment reference</dt><dd>{{ payment.public_ref }}</dd></div>
-        <div class="detail-row"><dt>Transaction reference</dt><dd>{{ payment.banking_transaction.transaction_reference|default:"—" }}</dd></div>
-        <div class="detail-row"><dt>Transaction type</dt><dd>{{ payment.banking_transaction.get_transaction_type_display|default:"—" }}</dd></div>
+        <div class="detail-row"><dt>Transaction ID</dt><dd>{{ transaction.transaction_reference|default:"—" }}</dd></div>
+        <div class="detail-row"><dt>Transaction type</dt><dd>{{ transaction.get_transaction_type_display|default:"—" }}</dd></div>
+        <div class="detail-row"><dt>Transaction status</dt><dd>{{ payment.get_status_display }}</dd></div>
         <div class="detail-row"><dt>Gateway code</dt><dd>{{ payment.gateway_code|default:"—" }}</dd></div>
         <div class="detail-row"><dt>Date and time</dt><dd>{{ payment.created_at|date:"d M Y · H:i:s" }}</dd></div>
       </dl>
@@ -37,10 +38,11 @@
     <section class="panel detail-panel receipt-card">
       <h2 class="detail-heading">Risk assessment</h2>
       <p class="risk-score">{{ payment.fraud_score|default_if_none:"—" }} <small>/ 100 risk score</small></p>
-      <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 50 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default:0 }}">
-        <span style="width: {{ payment.fraud_score|default:0 }}%"></span>
+      <div class="risk-meter {% if payment.fraud_score == None %}is-unavailable{% elif payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 60 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default_if_none:0 }}">
+        {% if payment.fraud_score != None %}<span style="width: {{ payment.fraud_score }}%"></span>{% endif %}
       </div>
-      <p class="risk-decision">Decision <strong>{{ payment.fraud_decision|default:"Not available" }}</strong></p>
+      <p class="risk-decision">Risk category <strong>{{ payment.fraud_risk_category|default:"Not assessed" }}</strong></p>
+      <p class="risk-decision">Fraud decision <strong>{{ payment.displayed_fraud_decision }}</strong></p>
       <p class="section-caption">Risk assessment is based on payment activity and account history.</p>
       {% if fraud_case %}
         <p class="case-notice">This payment was referred to the fraud review queue. No debit was posted.</p>

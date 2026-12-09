@@ -139,6 +139,8 @@ def test_gateway_timeout_is_unknown_not_success_and_retry_does_not_debit(client,
 def test_gateway_error_fails_without_debit(customer, account, old_beneficiary):
     p = pay(customer, account, old_beneficiary, merchant="SIM-ERROR")
     assert p.status == Payment.Status.FAILED
+    assert p.fraud_score == 0
+    assert p.fraud_decision == "APPROVE"
     assert balance(account) == Decimal("250000.00")
 
 
@@ -166,10 +168,45 @@ def test_frozen_account_cannot_make_payment(customer, account, old_beneficiary):
 def test_high_risk_payment_is_held_without_debit(customer, account, old_beneficiary):
     p = pay(customer, account, old_beneficiary, amount="150000.00")
     assert p.fraud_decision == "STEP_UP"
+    assert p.displayed_fraud_decision == "REVIEW-HOLD"
+    assert p.fraud_risk_category == "MEDIUM"
     assert p.status == Payment.Status.HELD_FOR_REVIEW
+    assert Transaction.objects.get(payment=p).risk_score == p.fraud_score
     assert balance(account) == Decimal("250000.00")
     assert p.fraud_case.status == "NEW"
     assert p.fraud_case.severity == "MEDIUM"
+
+
+@pytest.mark.django_db
+def test_review_score_is_held_and_high_risk_category_uses_proposed_bands(
+    customer, account, old_beneficiary
+):
+    night = timezone.make_aware(datetime(2026, 10, 17, 2, 0))
+    for index in range(3):
+        pay(
+            customer,
+            account,
+            old_beneficiary,
+            merchant="SIM-ERROR",
+            key=f"failed-before-review-{index}",
+            now=night,
+        )
+
+    payment = pay(
+        customer,
+        account,
+        old_beneficiary,
+        amount="150000.00",
+        key="high-risk-review-hold",
+        now=night,
+    )
+
+    assert payment.fraud_score == 60
+    assert payment.fraud_decision == "REVIEW"
+    assert payment.displayed_fraud_decision == "REVIEW-HOLD"
+    assert payment.fraud_risk_category == "HIGH"
+    assert payment.status == Payment.Status.HELD_FOR_REVIEW
+    assert Transaction.objects.get(payment=payment).risk_score == payment.fraud_score
 
 
 @pytest.mark.django_db
@@ -190,6 +227,8 @@ def test_critical_fraud_decision_is_rejected_without_debit(customer, account, ol
 
     assert payment.fraud_score >= 80
     assert payment.fraud_decision == "DECLINE"
+    assert payment.displayed_fraud_decision == "DECLINE"
+    assert payment.fraud_risk_category == "CRITICAL"
     assert payment.status == Payment.Status.REJECTED
     assert payment.fraud_case.severity == "CRITICAL"
     assert not LedgerEntry.objects.filter(payment=payment).exists()
@@ -326,7 +365,9 @@ def test_login_and_registration_pages_link_to_each_other(client):
 
 
 @pytest.mark.django_db
-def test_login_authenticates_existing_user_with_django_password_hash(client, customer):
+def test_login_authenticates_existing_user_with_django_password_hash(
+    client, customer, account
+):
     password = "Test-pass-12345"
     assert customer.password != password
     assert customer.check_password(password)
@@ -340,6 +381,12 @@ def test_login_authenticates_existing_user_with_django_password_hash(client, cus
     assert response.url == reverse("dashboard")
     assert int(client.session["_auth_user_id"]) == customer.pk
     assert client.get(reverse("dashboard")).status_code == 200
+    account.refresh_from_db()
+    assert account.balance == Decimal("250000.00")
+    assert not Transaction.objects.filter(
+        account=account,
+        transaction_type=Transaction.Type.SYSTEM_CREDIT,
+    ).exists()
 
 
 @pytest.mark.django_db
@@ -376,15 +423,34 @@ def test_registration_creates_customer_and_signs_user_in(client):
     account = BankAccount.objects.get(owner=user)
     assert account.account_type == BankAccount.AccountType.SAVINGS
     assert account.currency == "INR"
-    assert account.balance == Decimal("250000.00")
-    assert account.ledger_balance == Decimal("250000.00")
+    assert account.balance == Decimal("500000.00")
+    assert account.ledger_balance == Decimal("500000.00")
     assert account.account_status == BankAccount.AccountStatus.ACTIVE
     assert account.debit_card_expiry_date is None
+    initial_credit = Transaction.objects.get(account=account)
+    assert initial_credit.transaction_type == Transaction.Type.SYSTEM_CREDIT
+    assert initial_credit.description == "Initial Account Credit"
+    assert initial_credit.amount == Decimal("500000.00")
+    assert initial_credit.transaction_status == Transaction.Status.SUCCEEDED
+    assert AuditEvent.objects.get(
+        object_type="Transaction",
+        object_id=str(initial_credit.pk),
+        action="SYSTEM_ACCOUNT_CREDITED",
+    ).metadata["customer_id"] == user.pk
 
     payment_page = client.get(reverse("payments:new"))
     source_field = payment_page.context["form"].fields["source_account"]
     assert source_field.queryset.get() == account
-    assert b"INR 250,000.00 available" in payment_page.content
+    assert b"INR 500,000.00 available" in payment_page.content
+
+    client.get(reverse("register"))
+    client.get(reverse("dashboard"))
+    assert Transaction.objects.filter(
+        account=account,
+        transaction_type=Transaction.Type.SYSTEM_CREDIT,
+    ).count() == 1
+    account.refresh_from_db()
+    assert account.balance == Decimal("500000.00")
 
 
 @pytest.mark.django_db
@@ -917,8 +983,22 @@ def test_payment_review_previews_nonzero_score_and_receipt_records_it(
     response = client.post(reverse("payments:review"), {"confirm": "yes"})
     payment = Payment.objects.get()
     receipt = client.get(response["Location"])
+    transaction_record = Transaction.objects.get(payment=payment)
     assert payment.fraud_score == 15
+    assert transaction_record.risk_score == payment.fraud_score
     assert b"15 <small>/ 100 risk score</small>" in receipt.content
+    assert b"Risk category" in receipt.content
+    assert b"LOW" in receipt.content
+
+    dashboard = client.get(reverse("dashboard"))
+    history = client.get(reverse("transaction-history"))
+    payment_list = client.get(reverse("payments:list"))
+    api = client.get(reverse("recent-transactions-api"))
+    assert b"15/100" in dashboard.content
+    assert b"<strong>15</strong>/100" in history.content
+    assert b"Risk: 15/100" in payment_list.content
+    assert api.json()["results"][0]["fraud_score"] == 15
+    assert api.json()["results"][0]["risk_category"] == "LOW"
 
 
 @pytest.mark.django_db
@@ -988,8 +1068,8 @@ def test_detail_page_shows_risk_and_ledger(client, customer, account, old_benefi
     assert b"Risk assessment" in response.content
     assert b'aria-valuenow="0"' in response.content
     assert b"0 <small>/ 100 risk score</small>" in response.content
+    assert b"Fraud rules and reasons" not in response.content
     assert b"R-01" not in response.content
-    assert b"Rule-by-rule analysis" not in response.content
     assert b"Not evaluated" not in response.content
     assert b"Processing timeline" not in response.content
     assert b"-500.00" in response.content
@@ -1077,8 +1157,8 @@ def test_fraud_console_requires_analyst_role_and_audits_case_updates(
         reverse("payments:fraud-case", kwargs={"case_id": case.pk})
     )
     assert case_detail.status_code == 200
-    assert b"Rule-by-rule analysis" in case_detail.content
-    assert b"R-01" in case_detail.content
+    assert b"Rule-by-rule analysis" not in case_detail.content
+    assert b"R-01" not in case_detail.content
 
     response = client.post(
         reverse("payments:fraud-case", kwargs={"case_id": case.pk}),

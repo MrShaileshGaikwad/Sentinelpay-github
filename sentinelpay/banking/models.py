@@ -223,6 +223,8 @@ class Transaction(models.Model):
         PAYMENT = "PAYMENT", "Payment"
         DEPOSIT = "DEPOSIT", "Deposit"
         WITHDRAWAL = "WITHDRAWAL", "Withdrawal"
+        ADMIN_CREDIT = "ADMIN_CREDIT", "ADMIN CREDIT"
+        SYSTEM_CREDIT = "SYSTEM_CREDIT", "SYSTEM CREDIT"
 
     class Status(models.TextChoices):
         INITIATED = "INITIATED", "Initiated"

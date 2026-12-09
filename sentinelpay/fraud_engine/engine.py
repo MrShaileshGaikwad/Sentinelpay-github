@@ -165,14 +165,25 @@ RULES: list[Callable[[PaymentContext], RuleResult]] = [
 
 
 def decide(score: int) -> tuple[str, str]:
-    """Map a score to (decision, band). Ordered from most to least severe."""
+    """Map a score to (decision, risk category)."""
     if score >= DECLINE_AT:
-        return "DECLINE", "HIGH"
+        return "DECLINE", "CRITICAL"
     if score >= REVIEW_AT:
-        return "REVIEW", "ELEVATED"
+        return "REVIEW", risk_category(score)
     if score >= STEP_UP_AT:
-        return "STEP_UP", "MODERATE"
-    return "APPROVE", "LOW"
+        return "STEP_UP", risk_category(score)
+    return "APPROVE", risk_category(score)
+
+
+def risk_category(score: int) -> str:
+    """Categorize a score for display without changing decision thresholds."""
+    if score >= 80:
+        return "CRITICAL"
+    if score >= 60:
+        return "HIGH"
+    if score >= 30:
+        return "MEDIUM"
+    return "LOW"
 
 
 def evaluate(ctx: PaymentContext) -> Evaluation:

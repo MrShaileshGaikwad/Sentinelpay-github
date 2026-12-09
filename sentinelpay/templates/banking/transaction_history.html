@@ -79,7 +79,7 @@
           <tr>
             <td>
               <div class="merchant-name">{{ item|transaction_title }}</div>
-              <div class="merchant-sub">{{ item.get_transaction_type_display }}{% if item.channel == "LEGACY_IMPORT" %} · Imported demonstration record{% else %} · SentinelPay simulator{% endif %}</div>
+              <div class="merchant-sub">{{ item.get_transaction_type_display }}{% if item.channel == "LEGACY_IMPORT" %} · Imported demonstration record{% elif item.channel == "ADMIN" %} · Superuser credit{% elif item.channel == "SYSTEM" %} · System credit{% else %} · SentinelPay simulator{% endif %}</div>
             </td>
             <td class="transaction-reference">{{ item.transaction_reference }}</td>
             <td>{{ item.created_at|date:"d M Y · H:i" }}</td>
@@ -103,12 +103,12 @@
             <td>
               {% if item.payment %}
                 <strong>{{ item.payment.fraud_score|default_if_none:"—" }}</strong>{% if item.payment.fraud_score != None %}/100{% endif %}
-                {% if item.payment.fraud_decision %}<div class="merchant-sub">{{ item.payment.fraud_decision }}</div>{% endif %}
+                <div class="merchant-sub">{{ item.payment.fraud_risk_category|default:"Not assessed" }} · {{ item.payment.displayed_fraud_decision }}</div>
               {% else %}
-                <span class="merchant-sub">Not recorded</span>
+                <span class="merchant-sub">Not assessed</span>
               {% endif %}
             </td>
-            <td class="text-end">{% if item.payment_id %}<a class="payment-view" href="{% url 'payments:detail' public_ref=item.payment.public_ref %}">Receipt <span aria-hidden="true">→</span></a>{% else %}<span class="merchant-sub">Imported history</span>{% endif %}</td>
+            <td class="text-end">{% if item.payment_id %}<a class="payment-view" href="{% url 'payments:detail' public_ref=item.payment.public_ref %}">Receipt <span aria-hidden="true">→</span></a>{% elif item.channel == "ADMIN" or item.channel == "SYSTEM" %}<span class="merchant-sub">Account credit</span>{% else %}<span class="merchant-sub">Imported history</span>{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td class="empty-state" colspan="9">{% if filter_form.errors %}Correct the highlighted filters to view matching activity.{% else %}No transactions match these filters. Clear filters to see all account activity.{% endif %}</td></tr>

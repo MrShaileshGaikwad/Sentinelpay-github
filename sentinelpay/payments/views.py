@@ -7,21 +7,21 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Avg, Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
 from audit.models import AuditEvent
-from banking.models import Beneficiary
+from banking.models import Beneficiary, Transaction
 from banking.permissions import user_can_review_fraud
 
 from .forms import (
     FraudCaseUpdateForm,
-    FraudMonitorFilterForm,
     PaymentFilterForm,
     PaymentForm,
+    TransactionMonitorFilterForm,
 )
 from .models import FraudCase, Payment
 from .services import (
@@ -228,6 +228,7 @@ def payment_detail(request, public_ref):
     )
     return render(request, "payments/payment_detail.html", {
         "payment": payment,
+        "transaction": payment.banking_transaction,
         "ledger_entries": payment.ledger_entries.select_related("account").all(),
         "fraud_case": FraudCase.objects.filter(payment=payment).first(),
     })
@@ -283,45 +284,137 @@ def statement_csv(request):
 @login_required
 def fraud_center(request):
     _require_fraud_access(request.user)
-    payments = _payment_queryset()
-    filter_form, payments = _filtered_payments(request, payments, FraudMonitorFilterForm)
-    if filter_form.is_valid() and filter_form.cleaned_data.get("case_status"):
-        payments = payments.filter(fraud_case__status=filter_form.cleaned_data["case_status"])
-
-    counts = Payment.objects.aggregate(
-        total=Count("pk"),
-        succeeded=Count("pk", filter=Q(status=Payment.Status.SUCCEEDED)),
-        failed=Count("pk", filter=Q(status=Payment.Status.FAILED)),
-        held=Count("pk", filter=Q(status=Payment.Status.HELD_FOR_REVIEW)),
-        rejected=Count("pk", filter=Q(status=Payment.Status.REJECTED)),
-        low_risk=Count("pk", filter=Q(fraud_score__lt=30)),
-        medium_risk=Count("pk", filter=Q(fraud_score__gte=30, fraud_score__lt=50)),
-        high_risk=Count("pk", filter=Q(fraud_score__gte=50, fraud_score__lt=80)),
-        critical_risk=Count("pk", filter=Q(fraud_score__gte=80)),
+    review_decisions = ["STEP_UP", "REVIEW", "DECLINE"]
+    suspicious = Q(payment__fraud_score__gte=30) | Q(
+        payment__fraud_decision__in=review_decisions
     )
-    risk_total = max(counts["total"], 1)
+    pending_statuses = [
+        Transaction.Status.INITIATED,
+        Transaction.Status.PENDING,
+        Transaction.Status.SUBMITTED,
+        Transaction.Status.UNKNOWN,
+    ]
+    transaction_queryset = Transaction.objects.select_related(
+        "account__owner",
+        "beneficiary",
+        "payment__customer",
+        "payment__beneficiary",
+    )
+    counts = transaction_queryset.aggregate(
+        total=Count("pk"),
+        succeeded=Count("pk", filter=Q(transaction_status=Transaction.Status.SUCCEEDED)),
+        failed=Count("pk", filter=Q(transaction_status=Transaction.Status.FAILED)),
+        pending=Count("pk", filter=Q(transaction_status__in=pending_statuses)),
+        held=Count("pk", filter=Q(transaction_status=Transaction.Status.HELD_FOR_REVIEW)),
+        rejected=Count("pk", filter=Q(transaction_status=Transaction.Status.REJECTED)),
+        suspicious=Count("pk", filter=suspicious),
+        investigation_required=Count(
+            "pk",
+            filter=suspicious
+            | Q(
+                transaction_status__in=[
+                    Transaction.Status.HELD_FOR_REVIEW,
+                    Transaction.Status.REJECTED,
+                ]
+            ),
+        ),
+        total_amount=Sum("amount"),
+        average_risk_score=Avg("payment__fraud_score"),
+        assessed=Count("pk", filter=Q(payment__fraud_score__isnull=False)),
+        low_risk=Count(
+            "pk",
+            filter=Q(payment__fraud_score__gte=0, payment__fraud_score__lt=30),
+        ),
+        medium_risk=Count(
+            "pk",
+            filter=Q(payment__fraud_score__gte=30, payment__fraud_score__lt=60),
+        ),
+        high_risk=Count(
+            "pk",
+            filter=Q(payment__fraud_score__gte=60, payment__fraud_score__lt=80),
+        ),
+        critical_risk=Count("pk", filter=Q(payment__fraud_score__gte=80)),
+    )
+    counts["average_risk_score"] = counts["average_risk_score"] or 0
+    counts["total_amount"] = counts["total_amount"] or 0
+    risk_total = max(counts["assessed"], 1)
     risk_distribution = [
-        {"label": "Low", "count": counts["low_risk"], "width": int(counts["low_risk"] * 100 / risk_total), "class": "risk-low"},
-        {"label": "Medium", "count": counts["medium_risk"], "width": int(counts["medium_risk"] * 100 / risk_total), "class": "risk-medium"},
-        {"label": "High", "count": counts["high_risk"], "width": int(counts["high_risk"] * 100 / risk_total), "class": "risk-high"},
-        {"label": "Critical", "count": counts["critical_risk"], "width": int(counts["critical_risk"] * 100 / risk_total), "class": "risk-critical"},
+        {"label": "Low risk · 0–29", "count": counts["low_risk"], "width": int(counts["low_risk"] * 100 / risk_total), "class": "risk-low"},
+        {"label": "Medium risk · 30–59", "count": counts["medium_risk"], "width": int(counts["medium_risk"] * 100 / risk_total), "class": "risk-medium"},
+        {"label": "High risk · 60–79", "count": counts["high_risk"], "width": int(counts["high_risk"] * 100 / risk_total), "class": "risk-high"},
+        {"label": "Critical risk · 80–100", "count": counts["critical_risk"], "width": int(counts["critical_risk"] * 100 / risk_total), "class": "risk-critical"},
     ]
     cases = FraudCase.objects.select_related(
         "payment", "payment__customer", "payment__source_account", "assigned_reviewer"
     ).filter(status__in=[
         FraudCase.Status.NEW, FraudCase.Status.INVESTIGATING, FraudCase.Status.ESCALATED,
     ])
-    if filter_form.is_valid() and filter_form.cleaned_data.get("case_status"):
-        cases = FraudCase.objects.select_related(
-            "payment", "payment__customer", "payment__source_account", "assigned_reviewer"
-        ).filter(status=filter_form.cleaned_data["case_status"])
+    filter_form = TransactionMonitorFilterForm(request.GET)
+    transactions = filter_form.apply_to(transaction_queryset)
+    attention_transactions = transaction_queryset.filter(
+        suspicious
+        | Q(
+            transaction_status__in=[
+                Transaction.Status.HELD_FOR_REVIEW,
+                Transaction.Status.REJECTED,
+            ]
+        )
+    ).order_by("-created_at", "-pk")[:10]
     return render(request, "payments/fraud_center.html", {
-        "payments": payments[:50],
+        "transactions": transactions.order_by("-created_at", "-pk")[:50],
+        "attention_transactions": attention_transactions,
+        "recent_transactions": transaction_queryset.order_by("-created_at", "-pk")[:10],
         "cases": cases[:20],
         "metrics": counts,
         "risk_distribution": risk_distribution,
         "filter_form": filter_form,
         "filter_query": request.GET.urlencode(),
+    })
+
+
+@login_required
+def fraud_transaction_detail(request, transaction_id):
+    _require_fraud_access(request.user)
+    transaction_record = get_object_or_404(
+        Transaction.objects.select_related(
+            "account__owner",
+            "beneficiary",
+            "payment__customer",
+            "payment__source_account",
+            "payment__beneficiary",
+        ),
+        pk=transaction_id,
+    )
+    payment = (
+        transaction_record.payment
+        if transaction_record.payment_id is not None
+        else None
+    )
+    AuditEvent.objects.create(
+        actor=request.user,
+        action="FRAUD_TRANSACTION_VIEWED",
+        object_type="Transaction",
+        object_id=transaction_record.pk,
+        correlation_id=payment.public_ref if payment else None,
+        metadata={
+            "status": transaction_record.transaction_status,
+            "fraud_decision": payment.fraud_decision if payment else None,
+            "fraud_score": payment.fraud_score if payment else None,
+        },
+    )
+    fraud_case = (
+        FraudCase.objects.filter(payment_id=payment.pk).first()
+        if payment is not None
+        else None
+    )
+    return render(request, "payments/fraud_transaction_detail.html", {
+        "transaction": transaction_record,
+        "payment": payment,
+        "fraud_case": fraud_case,
+        "investigation_history": AuditEvent.objects.filter(
+            object_type="Transaction",
+            object_id=str(transaction_record.pk),
+        ).select_related("actor").order_by("-created_at", "-pk"),
     })
 
 

@@ -5,11 +5,12 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 ## Current features
 
 - Customer sign-in, account overview, masked synthetic account references, and a six-month chart of successful payments based on stored payment records.
-- Public customer registration with username/password authentication, a linked customer profile, and a clearly synthetic savings account with an INR 250,000.00 demo starting balance; no real bank account is opened or linked.
+- Public customer registration with username/password authentication, a linked customer profile, and a clearly synthetic savings account with a one-time INR 500,000.00 initial system credit recorded in transaction history; no real bank account is opened or linked.
 - Indian-banking-style customer profiles with customer-editable contact details, synthetic customer numbers, explicit unknown KYC/risk states, and account type/status plus separate available and ledger balances.
 - User-scoped beneficiary management to add, search, edit, and remove bank recipients. Account numbers are Fernet-encrypted at rest, duplicate-checked with a keyed fingerprint, and masked in the UI. Manually entered accounts remain unverified; they can be used in the isolated demo transfer flow without implying real bank verification.
 - Two-step payment experience: select a saved beneficiary/merchant or enter one-time manual bank details, review, then confirm. Saved merchants and bank beneficiaries use deterministic simulator routes; one-time manual details remain review-only and are not saved.
 - A persistent transaction record for each payment, linked to its source account and optional beneficiary, with the recorded status, risk score, reference, and processing time.
+- Superuser-only direct account credits, applied atomically to available and ledger balances and recorded as ADMIN CREDIT transactions with an append-only actor audit event.
 - Timezone-aware transaction creation/completion timestamps, monotonic processing-duration measurements, and append-only audit events for transaction creation, status transitions, fraud decisions, and processing completion.
 - An authenticated, customer-scoped recent-transactions JSON endpoint and dashboard polling monitor (5-second default; configurable with `TRANSACTION_MONITOR_POLL_INTERVAL_MS`) that reports loading and refresh errors.
 - Explicit payment state machine, deterministic sandbox gateway outcomes, idempotency protection, and synchronized account ledger balances only after a successful simulator response.
@@ -40,10 +41,10 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 | Transaction history | `/transactions/` | Current customer's simulator and imported transaction records |
 | Recent transactions API | `/api/transactions/recent/` | Authenticated JSON feed scoped to accounts owned by the signed-in customer |
 | Payment receipt | `/payments/<reference>/` | Current customer's persisted payment, fraud decision, and ledger records |
-| Fraud intelligence and case review | `/payments/fraud/`, `/payments/fraud/cases/<id>/` | Staff or Fraud Analysts group only; persisted transactions, cases, and audit history |
+| Fraud intelligence and case review | `/payments/fraud/`, `/payments/fraud/transactions/<id>/`, `/payments/fraud/cases/<id>/` | Staff, superusers, or Fraud Analysts group; transaction monitoring, investigations, cases, and audit history |
 | Django administration | `/admin/` | Django's built-in administration; access follows Django staff permissions |
 
-There is no email verification, self-service password reset, general settings page, standalone audit-history route, real-time notification feed, or external payment/fraud API in this project. Public registration creates a SentinelPay login and customer profile only; it does not open or connect a real bank account. Payment receipts show the persisted payment event history, and fraud case detail shows audited case changes. The interface does not present simulator results as live banking activity. Decorative animation and chart motion use CSS only and are disabled for reduced-motion preferences.
+There is no email verification, self-service password reset, general settings page, standalone audit-history route, real-time notification feed, or external payment/fraud API in this project. Public registration creates a SentinelPay login, customer profile, savings account, and one recorded initial credit in a single database transaction; it does not open or connect a real bank account. Superuser account credits are similarly recorded with their operator in the audit trail. The interface does not present simulator results as live banking activity. Decorative animation and chart motion use CSS only and are disabled for reduced-motion preferences.
 
 The profile stores only details a user supplies. Customer numbers use the `SYN` prefix; missing date of birth, mobile, address, KYC, and risk-assessment information remain clearly marked as not provided or not assessed. The profile form does not collect Aadhaar or PAN. Existing account balances are preserved during migration; the initial ledger balance is set to that current balance as a cutover snapshot, not represented as a reconstructed historical statement. Existing payments are backfilled as transaction records from their persisted payment outcomes.
 
@@ -66,7 +67,7 @@ Scores are the capped sum of these rule weights. They are explainable rule point
 | R-07 | New device | 15 (not evaluated until device data is collected) |
 | R-08 | IP country differs from home country | 15 (not evaluated until IP-country data is available) |
 
-Scores 0–29 are approved, 30–49 require step-up, 50–79 are held for review, and 80–100 are declined. Step-up is not implemented, so step-up decisions are also held without a debit. These thresholds are fixed educational policy and must not be treated as production banking controls.
+Risk categories are Low (0–29), Medium (30–59), High (60–79), and Critical (80–100). Decision thresholds remain unchanged: scores 0–29 are approved, 30–49 require step-up, 50–79 are held for review, and 80–100 are declined. Step-up is not implemented, so step-up decisions are also held without a debit and displayed as REVIEW-HOLD. Transaction status, fraud decision, and risk score/category are shown separately. These thresholds are fixed educational policy and must not be treated as production banking controls.
 
 Every payment uses the same rules and thresholds. The receipt shows every rule's outcome; checks without enough data are marked "Not evaluated" and do not add points. A zero score means no evaluated rule triggered, not that fraud is impossible.
 

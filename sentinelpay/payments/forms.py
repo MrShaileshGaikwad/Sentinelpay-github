@@ -4,7 +4,7 @@ from decimal import Decimal
 from django import forms
 from django.db.models import Q
 
-from banking.models import BankAccount, Beneficiary
+from banking.models import BankAccount, Beneficiary, Transaction
 
 from .gateway import SIMULATED_BANK_TRANSFER_CODE, SIMULATOR_MERCHANTS
 from .models import FraudCase, Payment
@@ -283,9 +283,9 @@ class PaymentFilterForm(forms.Form):
         if risk == "LOW":
             queryset = queryset.filter(fraud_score__lt=30)
         elif risk == "MEDIUM":
-            queryset = queryset.filter(fraud_score__gte=30, fraud_score__lt=50)
+            queryset = queryset.filter(fraud_score__gte=30, fraud_score__lt=60)
         elif risk == "HIGH":
-            queryset = queryset.filter(fraud_score__gte=50, fraud_score__lt=80)
+            queryset = queryset.filter(fraud_score__gte=60, fraud_score__lt=80)
         elif risk == "CRITICAL":
             queryset = queryset.filter(fraud_score__gte=80)
         return queryset
@@ -305,3 +305,84 @@ class FraudMonitorFilterForm(PaymentFilterForm):
         choices=[("", "All case statuses"), *FraudCase.Status.choices],
         label="Case status",
     )
+
+
+class TransactionMonitorFilterForm(forms.Form):
+    search = forms.CharField(
+        required=False, max_length=64, label="Customer, merchant, or description"
+    )
+    outcome = forms.ChoiceField(
+        required=False,
+        choices=[
+            ("", "All outcomes"),
+            ("SUCCESSFUL", "Successful"),
+            ("FAILED", "Failed"),
+            ("PENDING", "Pending"),
+            ("SUSPICIOUS", "Suspicious"),
+            ("REVIEW_HOLD", "REVIEW-HOLD"),
+            ("HIGH_RISK", "High risk (60–79)"),
+        ],
+    )
+    amount_min = forms.DecimalField(
+        required=False, min_value=Decimal("0.01"), decimal_places=2
+    )
+    amount_max = forms.DecimalField(
+        required=False, min_value=Decimal("0.01"), decimal_places=2
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        amount_min = cleaned_data.get("amount_min")
+        amount_max = cleaned_data.get("amount_max")
+        if amount_min is not None and amount_max is not None and amount_min > amount_max:
+            self.add_error("amount_max", "The maximum must be at least the minimum.")
+        return cleaned_data
+
+    def apply_to(self, queryset):
+        if not self.is_valid():
+            return queryset.none()
+
+        data = self.cleaned_data
+        if data.get("search"):
+            query = data["search"]
+            queryset = queryset.filter(
+                Q(description__icontains=query)
+                | Q(account__owner__username__icontains=query)
+                | Q(account__owner__email__icontains=query)
+                | Q(beneficiary__name__icontains=query)
+                | Q(payment__merchant_code__icontains=query)
+            )
+        if data.get("amount_min") is not None:
+            queryset = queryset.filter(amount__gte=data["amount_min"])
+        if data.get("amount_max") is not None:
+            queryset = queryset.filter(amount__lte=data["amount_max"])
+
+        outcome = data.get("outcome")
+        if outcome == "SUCCESSFUL":
+            queryset = queryset.filter(transaction_status=Transaction.Status.SUCCEEDED)
+        elif outcome == "FAILED":
+            queryset = queryset.filter(transaction_status=Transaction.Status.FAILED)
+        elif outcome == "PENDING":
+            queryset = queryset.filter(
+                transaction_status__in=[
+                    Transaction.Status.INITIATED,
+                    Transaction.Status.PENDING,
+                    Transaction.Status.SUBMITTED,
+                    Transaction.Status.UNKNOWN,
+                ]
+            )
+        elif outcome == "SUSPICIOUS":
+            queryset = queryset.filter(
+                Q(risk_score__gte=30)
+                | Q(payment__fraud_decision__in=["STEP_UP", "REVIEW", "DECLINE"])
+            )
+        elif outcome == "REVIEW_HOLD":
+            queryset = queryset.filter(
+                transaction_status=Transaction.Status.HELD_FOR_REVIEW
+            )
+        elif outcome == "HIGH_RISK":
+            queryset = queryset.filter(
+                payment__fraud_score__gte=60,
+                payment__fraud_score__lt=80,
+            )
+        return queryset

@@ -1088,6 +1088,14 @@
 
                                                     · Imported MYBANK data
 
+                                                {% elif t.channel == 'ADMIN' %}
+
+                                                    · Superuser credit
+
+                                                {% elif t.channel == 'SYSTEM' %}
+
+                                                    · System credit
+
                                                 {% else %}
 
                                                     · SentinelPay
@@ -1209,19 +1217,19 @@
 
                                 <td>
 
-                                    {% if t.payment and t.payment.fraud_decision %}
+                                    {% if t.payment %}
 
                                         <div class="fraud-result">
 
                                             <strong>
 
-                                                {{ t.payment.fraud_decision }}
+                                                {{ t.payment.displayed_fraud_decision }}
 
                                             </strong>
 
                                             <small>
 
-                                                {{ t.payment.fraud_score }}/100
+                                                {{ t.payment.fraud_score|default_if_none:"—" }}/100 · {{ t.payment.fraud_risk_category|default:"Not assessed" }}
 
                                             </small>
 
@@ -1231,7 +1239,7 @@
 
                                         <span class="merchant-sub">
 
-                                            Not recorded
+                                            Not assessed
 
                                         </span>
 
@@ -1567,11 +1575,12 @@
             row.appendChild(
                 createCell(
 
-                    item.fraud_decision
+                    item.fraud_score !== null &&
+                    item.fraud_score !== undefined
 
-                        ? `${item.fraud_decision} · ${item.fraud_score ?? 0}/100`
+                        ? `${item.fraud_decision_display || "Not assessed"} · ${item.fraud_score}/100 · ${item.risk_category || "Not assessed"}`
 
-                        : "Not recorded"
+                        : "Not assessed"
 
                 )
             );

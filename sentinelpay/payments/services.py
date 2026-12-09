@@ -269,7 +269,7 @@ def _process(
     if payment.status in (Status.HELD_FOR_REVIEW, Status.REJECTED):
         severity = (
             FraudCase.Severity.CRITICAL if evaluation.score >= 80
-            else FraudCase.Severity.HIGH if evaluation.score >= 50
+            else FraudCase.Severity.HIGH if evaluation.score >= 60
             else FraudCase.Severity.MEDIUM
         )
         case = FraudCase.objects.create(payment=payment, severity=severity)

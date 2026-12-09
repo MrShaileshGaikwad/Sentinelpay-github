@@ -18,34 +18,17 @@
       <p class="amount-highlight">{{ payment.amount|floatformat:2 }} <span class="fs-6 fw-semibold">{{ payment.currency }}</span></p>
       <dl class="detail-list">
         <div class="detail-row"><dt>Status</dt><dd>{{ payment.get_status_display }}</dd></div>
-        <div class="detail-row"><dt>Fraud decision</dt><dd>{{ payment.fraud_decision }} · {{ payment.fraud_score }}/100</dd></div>
-        <div class="detail-row"><dt>Ruleset</dt><dd>{{ payment.fraud_ruleset_version }}</dd></div>
+        <div class="detail-row"><dt>Transaction status</dt><dd>{{ payment.get_status_display }}</dd></div>
+        <div class="detail-row"><dt>Fraud decision</dt><dd>{{ payment.displayed_fraud_decision }}</dd></div>
+        <div class="detail-row"><dt>Fraud risk score</dt><dd>{{ payment.fraud_score }}/100 · {{ payment.fraud_risk_category }} RISK</dd></div>
         <div class="detail-row"><dt>Merchant</dt><dd>{{ payment.merchant_code }}</dd></div>
         <div class="detail-row"><dt>Source account</dt><dd>{{ payment.source_account.masked_ref }}</dd></div>
         <div class="detail-row"><dt>Beneficiary</dt><dd>{{ payment.beneficiary.name|default:"Not specified" }}</dd></div>
         <div class="detail-row"><dt>Gateway response</dt><dd>{{ payment.gateway_code|default:"Not submitted" }}</dd></div>
       </dl>
-      <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 50 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default:0 }}">
+      <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 60 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Recorded fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score|default_if_none:0 }}">
         <span style="width: {{ payment.fraud_score|default:0 }}%"></span>
       </div>
-      <h3 class="detail-heading case-subheading">Rule-by-rule analysis</h3>
-      {% if payment.fraud_reasons %}
-        <ul class="rule-list">
-        {% for reason in payment.fraud_reasons %}
-          <li>
-            <strong>{{ reason.rule_id }}</strong> ·
-            {% if reason.triggered or reason.points > 0 %}Triggered (+{{ reason.points }})
-            {% elif not reason.evaluated %}Not evaluated
-            {% else %}Not triggered (+0){% endif %}: {{ reason.explanation }}
-          </li>
-        {% endfor %}
-        </ul>
-        {% if not payment.fraud_analysis_complete %}
-          <p class="section-caption">Legacy record: only triggered rules were stored; outcomes for other rules are unavailable.</p>
-        {% endif %}
-      {% else %}
-        <p class="section-caption">No rule-by-rule analysis was stored for this payment.</p>
-      {% endif %}
     </section>
 
   </div>

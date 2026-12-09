@@ -65,7 +65,7 @@ SentinelPay is a single Django web application. Django handles sessions, forms, 
 | Unauthenticated visitor | View the sign-in page and submit credentials. Cannot access customer or operational data. |
 | Authenticated customer | View and edit own profile details, view own accounts/dashboard, create and review simulated payments, view own payment receipts/history, and export own statement. |
 | Fraud reviewer | Customer capabilities plus fraud monitoring and case review when the user is Django staff/superuser or belongs to `Fraud Analysts`. |
-| Django administrator | Access Django admin when granted Django staff permissions; administer configured records and user/group access. |
+| Django administrator | Access Django admin when granted Django staff permissions; a superuser may issue audited account credits. |
 
 ### 2.3 Operating environment
 
@@ -82,7 +82,7 @@ SentinelPay is a single Django web application. Django handles sessions, forms, 
 - Customers, accounts, and beneficiary records are synthetic demonstration records.
 - The available merchant codes select deterministic local outcomes.
 - Django environment settings are provided through process environment variables or a local `.env` file; `.env.example` is a placeholder and is not loaded.
-- Customers can create a SentinelPay demo login, customer profile, and synthetic savings account with a fixed INR 250,000.00 demonstration balance through public registration. This does not open a real bank account or represent real funds; staff/fraud-review permissions remain administrator-managed.
+- Customers can create a SentinelPay demo login, customer profile, and synthetic savings account with a one-time INR 500,000.00 system credit through public registration. This does not open a real bank account or represent real funds; staff/fraud-review permissions remain administrator-managed.
 - Fraud policy limits and weights are educational configuration and are not production controls.
 - A deployment must configure a secure secret, allowed hosts, HTTPS, database credentials, and production-appropriate Django settings.
 
@@ -97,7 +97,7 @@ Priority definitions: **Must** is required for the current demonstrated behavior
 - **FR-AUTH-03 (Must):** Successful login shall redirect the authenticated user to the configured landing page.
 - **FR-AUTH-04 (Must):** An authenticated user shall be able to sign out using a CSRF-protected POST and shall lose access to authenticated pages until signing in again.
 - **FR-AUTH-05 (Must):** Invalid credentials shall not establish an authenticated session and shall return an error on the sign-in page.
-- **FR-AUTH-06 (Must):** A visitor shall be able to create a SentinelPay login by submitting a unique username, first and last name, email address, and password that satisfies configured Django password validation. The system shall create a linked customer profile and synthetic savings account with an INR 250,000.00 demonstration balance, then authenticate the new user; this does not open or link a real bank account.
+- **FR-AUTH-06 (Must):** A visitor shall be able to create a SentinelPay login by submitting a unique username, first and last name, email address, and password that satisfies configured Django password validation. In one database transaction, the system shall create a linked customer profile, synthetic savings account, and one INR 500,000.00 `SYSTEM CREDIT` transaction with description `Initial Account Credit`, then authenticate the new user. Repeated login/registration requests shall not issue another initial credit; this does not open or link a real bank account.
 - **FR-AUTH-09 (Out of scope):** Email verification, self-service password reset, MFA, and identity proofing are not provided.
 - **FR-AUTH-07 (Must):** An authenticated customer shall be able to edit only their linked name, email, Indian mobile number, date of birth, and address.
 - **FR-AUTH-08 (Must):** The customer profile form shall not permit customers to set KYC status or customer risk classification; missing personal details shall remain explicitly unprovided.
@@ -110,6 +110,8 @@ Priority definitions: **Must** is required for the current demonstrated behavior
 - **FR-ACCT-04 (Must):** Accounts shall distinguish available balance from ledger balance and display stored account type and status.
 - **FR-ACCT-05 (Must):** Payment counts, recent payments, monthly spend, and six-month activity shall be calculated from the current user's stored payment records.
 - **FR-ACCT-06 (Must):** Empty account and payment results shall be presented without inventing account balances or transactions.
+- **FR-ACCT-07 (Must):** A superuser shall be able to select an active customer account and issue a positive, decimal-validated credit. Available and ledger balances, the `ADMIN CREDIT` transaction, and an audit event identifying the actor shall be persisted atomically.
+- **FR-ACCT-08 (Must):** Customer accounts shall not receive the initial system credit again after registration, and customers shall not be able to issue credits or modify account balances.
 
 ### 3.3 Payment creation and review
 
@@ -148,6 +150,7 @@ Priority definitions: **Must** is required for the current demonstrated behavior
 - **FR-FRAUD-06 (Must):** Receipt, monitoring, and case pages shall display recorded backend risk data, not a client-generated score.
 - **FR-FRAUD-07 (Must):** The system shall identify inactive device and IP-country signals as unavailable; it shall not fabricate those signals.
 - **FR-FRAUD-08 (Out of scope):** Machine-learning scoring, external fraud feeds, step-up challenge, device profiling, and IP geolocation are not implemented.
+- **FR-FRAUD-09 (Must):** Fraud categories shall be presented as LOW (0–29), MEDIUM (30–59), HIGH (60–79), and CRITICAL (80–100), independently of transaction status and fraud decision. Existing scoring weights and decision cutoffs shall remain unchanged.
 
 ### 3.6 Transaction history, receipt, and statements
 
@@ -165,12 +168,15 @@ Priority definitions: **Must** is required for the current demonstrated behavior
 - **FR-CASE-03 (Must):** A reviewer shall be able to update a case only through an allowed status transition.
 - **FR-CASE-04 (Must):** A successful case update shall assign the reviewer and append an audit record with old/new status and reviewer note.
 - **FR-CASE-05 (Must):** Unauthorized customers shall receive HTTP 403 from protected fraud operations even if they navigate directly to a URL.
+- **FR-CASE-06 (Must):** The monitoring dashboard shall aggregate transaction counts, outcomes, suspicious/review-held/high-risk counts, total amount, average evaluated score, category distribution, and recent activity from persisted transaction/payment records.
+- **FR-CASE-07 (Must):** The monitoring dashboard shall filter successful, failed, pending, suspicious, REVIEW-HOLD, and high-risk transactions; an authorized reviewer shall be able to open transaction details and view recorded fraud reasons.
 
 ### 3.8 Audit trail
 
 - **FR-AUD-01 (Must):** Payment processing stages, fraud evaluation/case creation, and case updates shall append audit events.
 - **FR-AUD-02 (Must):** Payment events shall carry a correlation reference so they can be displayed with the associated payment.
 - **FR-AUD-03 (Must):** Audit rows shall be append-only through the application model interface.
+- **FR-AUD-05 (Must):** Administrative account credits and transaction investigations shall append audit events with the actor, transaction reference, timestamp, and relevant operation metadata.
 - **FR-AUD-04 (Out of scope):** A standalone audit browser/export route is not currently provided.
 
 ## 4. External interface requirements
@@ -247,7 +253,7 @@ Priority definitions: **Must** is required for the current demonstrated behavior
 | BankAccount | Owned by one user; synthetic account number, type, INR currency, available and ledger balances, active/frozen/closed status, optional opening time, and creation time. |
 | Beneficiary | May be owned by one user or have no owner for project-wide scope; name, account reference, optional bank name/bank code/nickname, verification and active statuses, creation time. |
 | Payment | Belongs to customer and source account; may link a beneficiary; stores amount/currency, route, idempotency data, status, fraud outcome, gateway outcome, timestamps. |
-| Transaction | May link to a payment; links a source account and optional beneficiary; stores unique transaction reference, type, description, amount/currency, recorded outcome, channel, optional device/IP, risk score, creation/completion timestamps, and nullable processing duration in milliseconds. Imported historical rows have no payment link and are explicitly labelled; missing elapsed duration remains null. |
+| Transaction | May link to a payment; links a source account and optional beneficiary; stores unique transaction reference, type (including system/admin credits), description, amount/currency, recorded outcome, channel, optional device/IP, risk score, creation/completion timestamps, and nullable processing duration in milliseconds. Imported historical rows have no payment link and are explicitly labelled; missing elapsed duration remains null. |
 | LedgerEntry | Links one account and payment to a nonzero signed amount; payment debit is negative. |
 | FraudCase | One-to-one with a held or rejected payment; stores status, severity, reviewer, and timestamps. |
 | AuditEvent | Optional actor; action, object/correlation references, metadata, timestamp; append-only. |
@@ -303,8 +309,10 @@ Visitor -> Login -> Authenticated customer -> Overview -> Edit profile
 | `/payments/statement.csv` | CSV statement | Authenticated; own data only |
 | `/payments/<uuid>/` | Payment receipt | Authenticated; own payment only |
 | `/payments/fraud/` | Monitoring and review queue | Staff/superuser/Fraud Analysts |
+| `/payments/fraud/transactions/<id>/` | Transaction investigation details | Staff/superuser/Fraud Analysts |
 | `/payments/fraud/cases/<id>/` | Case details and update | Staff/superuser/Fraud Analysts |
 | `/admin/` | Django administration | Django staff permissions |
+| `/admin/banking/bankaccount/direct-credit/` | Direct customer account credit | Superuser only |
 
 ## 9. Verification and acceptance criteria
 

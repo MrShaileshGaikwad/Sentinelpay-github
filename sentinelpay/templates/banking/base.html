@@ -195,6 +195,13 @@
 
                 {% endif %}
 
+                {% if user.is_superuser %}
+                <a class="workspace-link" href="{% url 'admin:banking_bankaccount_direct_credit' %}">
+                    <span class="workspace-icon" aria-hidden="true">＋</span>
+                    <span>Credit customer account</span>
+                </a>
+                {% endif %}
+
 
             </nav>
 

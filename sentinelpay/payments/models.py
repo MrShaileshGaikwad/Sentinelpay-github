@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from banking.models import BankAccount, Beneficiary
+from fraud_engine.engine import risk_category
 
 
 class Payment(models.Model):
@@ -49,6 +50,18 @@ class Payment(models.Model):
             "triggered" in rule and "evaluated" in rule
             for rule in self.fraud_reasons
         )
+
+    @property
+    def fraud_risk_category(self):
+        if self.fraud_score is None:
+            return None
+        return risk_category(self.fraud_score)
+
+    @property
+    def displayed_fraud_decision(self):
+        if self.fraud_decision in ("STEP_UP", "REVIEW"):
+            return "REVIEW-HOLD"
+        return self.fraud_decision or "Not assessed"
 
     def __str__(self):
         return f"Payment {self.public_ref} {self.status}"

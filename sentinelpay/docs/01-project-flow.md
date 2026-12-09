@@ -21,7 +21,7 @@ The visitor opens `/`. The dashboard view is protected by Django's `login_requir
 
 The sign-in page uses Django's built-in `LoginView` with the SentinelPay login template. The browser submits the username and password over a CSRF-protected POST. Django checks the credentials and creates an authenticated session. Successful sign-in redirects to the configured dashboard (`LOGIN_REDIRECT_URL`); invalid credentials return the sign-in page with an error.
 
-The sign-in page links to `/register/` for new customers. Registration collects a username, name, email, and password; it creates a Django user, linked customer profile, and synthetic active INR savings account with a 250,000.00 demo starting balance in a transaction, validates passwords with Django's configured validators, and signs the new user in. This does not open or link a real bank account or represent real funds. Email verification and self-service password reset are not available.
+The sign-in page links to `/register/` for new customers. Registration collects a username, name, email, and password; in one database transaction it creates a Django user, linked customer profile, synthetic active INR savings account, and a one-time INR 500,000.00 `SYSTEM CREDIT` transaction with description `Initial Account Credit`. Refreshing or logging in does not repeat the credit, and existing accounts are not modified. This does not open or link a real bank account or represent real funds. Email verification and self-service password reset are not available.
 
 ### 3. View the customer overview
 
@@ -105,7 +105,9 @@ The timeline is read from stored audit events. Its animation is a presentation e
 
 ### 10. Review fraud cases (authorized users only)
 
-Staff, superusers, and members of the `Fraud Analysts` group can open `/payments/fraud/` and `/payments/fraud/cases/<id>/`. The monitoring page queries persisted payment and case records. Authorized reviewers may update a case through allowed status transitions and add a note. Each accepted change records the reviewer, old and new statuses, note, timestamp, and payment correlation ID in the append-only audit log.
+Staff, superusers, and members of the `Fraud Analysts` group can open `/payments/fraud/`, `/payments/fraud/transactions/<id>/`, and `/payments/fraud/cases/<id>/`. The monitoring page aggregates persisted banking transaction and payment records, highlights flagged activity, and supports server-side outcome filters. Opening transaction details and updating a case are appended to the audit log; case updates record the reviewer, old and new statuses, note, timestamp, and payment correlation ID.
+
+Superusers can open the account-credit tool from Django Admin or the workspace sidebar. It credits the selected active customer account atomically, records an `ADMIN CREDIT` transaction, and stores the acting superuser in the append-only audit event. Account credits are simulated and are not real transfers.
 
 Customer users who do not meet the server-side permission check receive HTTP 403 even if they manually enter a fraud route.
 

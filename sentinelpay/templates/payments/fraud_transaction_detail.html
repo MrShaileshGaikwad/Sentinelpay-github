@@ -1,0 +1,63 @@
+{% extends "banking/base.html" %}
+{% block title %}Transaction investigation · SentinelPay{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'payments:fraud-center' %}"><span aria-hidden="true">←</span> Back to transaction monitoring</a>
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">Transaction investigation · {{ transaction.created_at|date:"d M Y · H:i:s" }}</p>
+    <h1 class="page-title">Transaction details</h1>
+    <p class="page-subtitle">Transaction ID {{ transaction.transaction_reference }}</p>
+  </div>
+  {% if payment and payment.fraud_risk_category %}
+    <span class="risk-badge risk-{{ payment.fraud_risk_category|lower }}">{{ payment.fraud_risk_category }} RISK</span>
+  {% else %}
+    <span class="risk-badge">Fraud not assessed</span>
+  {% endif %}
+</header>
+
+<div class="case-layout">
+  <div class="case-main">
+    <section class="panel detail-panel">
+      <h2 class="detail-heading">Transaction and parties</h2>
+      <p class="amount-highlight">{{ transaction.amount|floatformat:2 }} <span class="fs-6 fw-semibold">{{ transaction.currency }}</span></p>
+      <dl class="detail-list">
+        <div class="detail-row"><dt>Transaction ID</dt><dd>{{ transaction.transaction_reference }}</dd></div>
+        <div class="detail-row"><dt>Transaction type</dt><dd>{{ transaction.get_transaction_type_display }}</dd></div>
+        <div class="detail-row"><dt>Sender</dt><dd>{{ transaction.account.owner.get_username }} · {{ transaction.account.masked_ref }}</dd></div>
+        <div class="detail-row"><dt>Receiver</dt><dd>{% if transaction.beneficiary %}{{ transaction.beneficiary.name }}{% elif payment %}{{ payment.merchant_code }}{% else %}{{ transaction.description|default:"Not recorded" }}{% endif %}</dd></div>
+        <div class="detail-row"><dt>Transaction date and time</dt><dd>{{ transaction.created_at|date:"d M Y · H:i:s" }}</dd></div>
+        <div class="detail-row"><dt>Transaction status</dt><dd>{{ transaction.get_transaction_status_display }}</dd></div>
+        <div class="detail-row"><dt>Fraud decision</dt><dd>{% if payment %}{{ payment.displayed_fraud_decision }}{% else %}Not assessed{% endif %}</dd></div>
+        <div class="detail-row"><dt>Fraud risk score</dt><dd>{% if payment %}{{ payment.fraud_score|default_if_none:"—" }}/100{% else %}Not assessed{% endif %}</dd></div>
+        <div class="detail-row"><dt>Risk category</dt><dd>{% if payment %}{{ payment.fraud_risk_category|default:"Not assessed" }}{% else %}Not assessed{% endif %}</dd></div>
+      </dl>
+      {% if payment and payment.fraud_score != None %}
+        <div class="risk-meter {% if payment.fraud_score >= 80 %}is-critical{% elif payment.fraud_score >= 60 %}is-high{% elif payment.fraud_score >= 30 %}is-medium{% else %}is-low{% endif %}" role="progressbar" aria-label="Fraud risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ payment.fraud_score }}">
+          <span style="width: {{ payment.fraud_score }}%"></span>
+        </div>
+      {% endif %}
+      {% if fraud_case %}
+        <p><a class="payment-view" href="{% url 'payments:fraud-case' case_id=fraud_case.pk %}">Open fraud review case</a></p>
+      {% endif %}
+    </section>
+
+  </div>
+
+  <aside class="case-side">
+    <section class="panel detail-panel timeline-panel">
+      <h2 class="detail-heading">Audit and investigation activity</h2>
+      <ol class="case-history">
+        {% for event in investigation_history %}
+          <li>
+            <strong>{{ event.action }}</strong>
+            <span>{{ event.actor.get_username|default:"System" }} · {{ event.created_at|date:"d M Y · H:i:s" }}</span>
+            {% if event.metadata.note %}<p>{{ event.metadata.note }}</p>{% endif %}
+          </li>
+        {% empty %}
+          <li class="section-caption">No audit activity has been recorded.</li>
+        {% endfor %}
+      </ol>
+    </section>
+  </aside>
+</div>
+{% endblock %}

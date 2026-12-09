@@ -4,22 +4,28 @@
 <header class="page-heading">
   <div>
     <p class="eyebrow">Restricted operations workspace · persisted transaction records</p>
-    <h1 class="page-title">Fraud intelligence</h1>
-    <p class="page-subtitle">Transaction risk and review cases from recorded SentinelPay backend evaluations.</p>
+    <h1 class="page-title">Transaction and fraud monitoring</h1>
+    <p class="page-subtitle">Status, fraud decisions, and risk scores are reported separately from recorded transactions.</p>
   </div>
   <span class="status-pill status-held">Synthetic sandbox data</span>
 </header>
 
-<section class="metric-grid" aria-label="Transaction operations metrics">
-  <article class="metric-card"><span class="metric-label">Transactions</span><strong class="metric-value">{{ metrics.total }}</strong><span class="metric-foot">All recorded requests</span></article>
-  <article class="metric-card"><span class="metric-label">Succeeded</span><strong class="metric-value">{{ metrics.succeeded }}</strong><span class="metric-foot">Simulator-approved outcomes</span></article>
-  <article class="metric-card"><span class="metric-label">Held for review</span><strong class="metric-value">{{ metrics.held }}</strong><span class="metric-foot">No debit posted</span></article>
-  <article class="metric-card"><span class="metric-label">Rejected by policy</span><strong class="metric-value">{{ metrics.rejected }}</strong><span class="metric-foot">No debit posted</span></article>
+<section class="metric-grid" aria-label="Transaction monitoring metrics">
+  <article class="metric-card"><span class="metric-label">Transactions</span><strong class="metric-value">{{ metrics.total }}</strong><span class="metric-foot">All recorded transaction rows</span></article>
+  <article class="metric-card"><span class="metric-label">Successful</span><strong class="metric-value">{{ metrics.succeeded }}</strong><span class="metric-foot">Completed successfully</span></article>
+  <article class="metric-card"><span class="metric-label">Failed</span><strong class="metric-value">{{ metrics.failed }}</strong><span class="metric-foot">Technical or simulator failure</span></article>
+  <article class="metric-card"><span class="metric-label">Pending</span><strong class="metric-value">{{ metrics.pending }}</strong><span class="metric-foot">Submitted or unresolved</span></article>
+  <article class="metric-card"><span class="metric-label">Suspicious</span><strong class="metric-value">{{ metrics.suspicious }}</strong><span class="metric-foot">Fraud decision or score requires attention</span></article>
+  <article class="metric-card"><span class="metric-label">REVIEW-HOLD</span><strong class="metric-value">{{ metrics.held }}</strong><span class="metric-foot">No debit posted</span></article>
+  <article class="metric-card"><span class="metric-label">High risk</span><strong class="metric-value">{{ metrics.high_risk }}</strong><span class="metric-foot">Risk score 60–79</span></article>
+  <article class="metric-card"><span class="metric-label">Investigation required</span><strong class="metric-value">{{ metrics.investigation_required }}</strong><span class="metric-foot">Flagged, held, or declined</span></article>
+  <article class="metric-card"><span class="metric-label">Total transaction amount</span><strong class="metric-value">{{ metrics.total_amount|floatformat:2 }}</strong><span class="metric-foot">Across recorded transaction rows</span></article>
+  <article class="metric-card"><span class="metric-label">Average fraud score</span><strong class="metric-value">{{ metrics.average_risk_score|floatformat:1 }}/100</strong><span class="metric-foot">Fraud-evaluated payments only</span></article>
 </section>
 
 <section class="panel risk-distribution-panel" aria-labelledby="risk-distribution-title">
   <div class="section-heading">
-    <div><h2 class="section-title" id="risk-distribution-title">Recorded risk distribution</h2><p class="section-caption">Classification uses this app’s documented demonstration thresholds.</p></div>
+    <div><h2 class="section-title" id="risk-distribution-title">Fraud risk distribution</h2><p class="section-caption">Calculated scores from the existing deterministic fraud engine; non-payment credits are not assessed.</p></div>
   </div>
   <div class="risk-distribution">
     {% for band in risk_distribution %}
@@ -34,25 +40,29 @@
 
 <section class="monitor-section">
   <div class="section-heading">
-    <div><h2 class="section-title">Fraud review queue</h2><p class="section-caption">Cases are created when fraud policy holds or rejects a payment.</p></div>
+    <div><h2 class="section-title">Needs attention</h2><p class="section-caption">Flagged, held, or declined transactions appear here first.</p></div>
   </div>
   <div class="panel table-panel">
     <div class="table-responsive">
       <table class="table align-middle">
-        <thead><tr><th>Priority</th><th>Customer</th><th>Transaction</th><th>Risk</th><th>Status</th><th>Assigned reviewer</th><th></th></tr></thead>
+        <thead><tr><th>Transaction</th><th>Customer</th><th>Amount</th><th>Status</th><th>Fraud decision</th><th>Risk</th><th></th></tr></thead>
         <tbody>
-        {% for item in cases %}
+        {% for item in attention_transactions %}
           <tr>
-            <td><span class="risk-badge risk-{{ item.severity|lower }}">{{ item.get_severity_display }}</span></td>
-            <td>{{ item.payment.customer.get_username }}</td>
-            <td><div class="merchant-name">{{ item.payment.merchant_code }}</div><div class="merchant-sub">{{ item.payment.public_ref|truncatechars:16 }}</div></td>
-            <td>{{ item.payment.fraud_score }}/100</td>
-            <td><span class="status-pill status-held">{{ item.get_status_display }}</span></td>
-            <td>{{ item.assigned_reviewer.get_username|default:"Unassigned" }}</td>
-            <td><a class="payment-view" href="{% url 'payments:fraud-case' case_id=item.pk %}">Review <span aria-hidden="true">→</span></a></td>
+            <td><div class="merchant-name">{{ item.get_transaction_type_display }}</div><div class="merchant-sub">{{ item.transaction_reference }}</div></td>
+            <td>{{ item.account.owner.get_username }}</td>
+            <td>{{ item.amount|floatformat:2 }} {{ item.currency }}</td>
+            <td>{{ item.get_transaction_status_display }}</td>
+            <td>{% if item.payment %}{{ item.payment.displayed_fraud_decision }}{% else %}Not assessed{% endif %}</td>
+            <td>
+              {% if item.payment and item.payment.fraud_score != None %}
+                <span class="risk-badge risk-{{ item.payment.fraud_risk_category|lower }}">{{ item.payment.fraud_score }}/100 · {{ item.payment.fraud_risk_category }}</span>
+              {% else %}Not assessed{% endif %}
+            </td>
+            <td><a class="payment-view" href="{% url 'payments:fraud-transaction' transaction_id=item.pk %}">Investigate</a></td>
           </tr>
         {% empty %}
-          <tr><td class="empty-state" colspan="7">No open fraud review cases. New held or rejected payments will appear here.</td></tr>
+          <tr><td class="empty-state" colspan="7">No transactions currently require investigation.</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -62,40 +72,92 @@
 
 <section class="monitor-section">
   <div class="section-heading">
-    <div><h2 class="section-title">Transaction monitoring</h2><p class="section-caption">Latest 50 matching payments · filters are applied server-side.</p></div>
+    <div><h2 class="section-title">Open fraud cases</h2><p class="section-caption">Review case status and analyst notes.</p></div>
+  </div>
+  <div class="panel table-panel">
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Priority</th><th>Customer</th><th>Payment</th><th>Risk</th><th>Case status</th><th>Assigned reviewer</th><th></th></tr></thead>
+        <tbody>
+        {% for item in cases %}
+          <tr>
+            <td><span class="risk-badge risk-{{ item.severity|lower }}">{{ item.get_severity_display }}</span></td>
+            <td>{{ item.payment.customer.get_username }}</td>
+            <td><div class="merchant-name">{{ item.payment.merchant_code }}</div><div class="merchant-sub">{{ item.payment.public_ref|truncatechars:16 }}</div></td>
+            <td><span class="risk-badge risk-{{ item.payment.fraud_risk_category|lower }}">{{ item.payment.fraud_score }}/100 · {{ item.payment.fraud_risk_category }}</span></td>
+            <td><span class="status-pill status-held">{{ item.get_status_display }}</span></td>
+            <td>{{ item.assigned_reviewer.get_username|default:"Unassigned" }}</td>
+            <td><a class="payment-view" href="{% url 'payments:fraud-case' case_id=item.pk %}">Review</a></td>
+          </tr>
+        {% empty %}
+          <tr><td class="empty-state" colspan="7">No open fraud review cases.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="monitor-section">
+  <div class="section-heading">
+    <div><h2 class="section-title">Recent transaction activity</h2><p class="section-caption">Latest 10 persisted transactions, including non-fraud credits.</p></div>
+  </div>
+  <div class="panel table-panel">
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Type</th><th>Timestamp</th><th>Customer</th><th>Amount</th><th>Status</th><th>Fraud decision</th><th>Risk</th></tr></thead>
+        <tbody>
+        {% for item in recent_transactions %}
+          <tr>
+            <td>{{ item.get_transaction_type_display }}</td>
+            <td>{{ item.created_at|date:"d M Y · H:i:s" }}</td>
+            <td>{{ item.account.owner.get_username }}</td>
+            <td>{{ item.amount|floatformat:2 }} {{ item.currency }}</td>
+            <td>{{ item.get_transaction_status_display }}</td>
+            <td>{% if item.payment %}{{ item.payment.displayed_fraud_decision }}{% else %}Not assessed{% endif %}</td>
+            <td>{% if item.payment and item.payment.fraud_score != None %}{{ item.payment.fraud_score }}/100 · {{ item.payment.fraud_risk_category }}{% else %}Not assessed{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td class="empty-state" colspan="7">No transaction activity recorded yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="monitor-section">
+  <div class="section-heading">
+    <div><h2 class="section-title">Filter transaction monitor</h2><p class="section-caption">Filters are applied server-side; choose an outcome to inspect a specific group.</p></div>
   </div>
   <form class="panel filter-panel" method="get">
-    <div class="filter-grid filter-grid-wide">
+    <div class="filter-grid">
       <div class="filter-field"><label for="{{ filter_form.search.id_for_label }}">{{ filter_form.search.label }}</label>{{ filter_form.search }}</div>
-      <div class="filter-field"><label for="{{ filter_form.status.id_for_label }}">Payment status</label>{{ filter_form.status }}</div>
-      <div class="filter-field"><label for="{{ filter_form.case_status.id_for_label }}">{{ filter_form.case_status.label }}</label>{{ filter_form.case_status }}</div>
-      <div class="filter-field"><label for="{{ filter_form.risk.id_for_label }}">Risk level</label>{{ filter_form.risk }}</div>
-      <div class="filter-field"><label for="{{ filter_form.date_from.id_for_label }}">From date</label>{{ filter_form.date_from }}</div>
-      <div class="filter-field"><label for="{{ filter_form.date_to.id_for_label }}">To date</label>{{ filter_form.date_to }}</div>
+      <div class="filter-field"><label for="{{ filter_form.outcome.id_for_label }}">Outcome</label>{{ filter_form.outcome }}</div>
       <div class="filter-field"><label for="{{ filter_form.amount_min.id_for_label }}">Minimum amount</label>{{ filter_form.amount_min }}</div>
       <div class="filter-field"><label for="{{ filter_form.amount_max.id_for_label }}">Maximum amount</label>{{ filter_form.amount_max }}</div>
     </div>
-    {% if filter_form.errors %}<p class="filter-errors" role="alert">Please correct the highlighted date or amount filters.</p>{% endif %}
+    {% if filter_form.errors %}<p class="filter-errors" role="alert">Please correct the highlighted filters.</p>{% endif %}
     <div class="filter-actions"><button class="btn btn-primary" type="submit">Apply filters</button><a class="btn-outline-soft" href="{% url 'payments:fraud-center' %}">Clear</a></div>
   </form>
   <div class="panel table-panel">
     <div class="table-responsive">
       <table class="table align-middle">
-        <thead><tr><th>Transaction</th><th>Timestamp</th><th>Amount</th><th>Customer</th><th>Risk score</th><th>Decision</th><th>Payment status</th><th></th></tr></thead>
+        <thead><tr><th>Transaction</th><th>Timestamp</th><th>Customer</th><th>Amount</th><th>Status</th><th>Fraud decision</th><th>Risk</th><th></th></tr></thead>
         <tbody>
-        {% for p in payments %}
+        {% for item in transactions %}
           <tr>
-            <td><div class="merchant-name">{{ p.public_ref|truncatechars:16 }}</div><div class="merchant-sub">{{ p.merchant_code }}</div></td>
-            <td>{{ p.created_at|date:"d M Y · H:i:s" }}</td>
-            <td class="amount-cell">{{ p.amount|floatformat:2 }} {{ p.currency }}</td>
-            <td>{{ p.customer.get_username }}</td>
-            <td><span class="risk-score-small">{{ p.fraud_score|default_if_none:"—" }}</span> / 100</td>
-            <td>{{ p.fraud_decision|default:"—" }}</td>
-            <td>{{ p.get_status_display }}</td>
-            <td><a class="payment-view" href="{% url 'payments:detail' public_ref=p.public_ref %}">Details</a></td>
+            <td><div class="merchant-name">{{ item.get_transaction_type_display }}</div><div class="merchant-sub">{{ item.transaction_reference }}</div></td>
+            <td>{{ item.created_at|date:"d M Y · H:i:s" }}</td>
+            <td>{{ item.account.owner.get_username }}</td>
+            <td>{{ item.amount|floatformat:2 }} {{ item.currency }}</td>
+            <td>{{ item.get_transaction_status_display }}</td>
+            <td>{% if item.payment %}{{ item.payment.displayed_fraud_decision }}{% else %}Not assessed{% endif %}</td>
+            <td>{% if item.payment and item.payment.fraud_score != None %}{{ item.payment.fraud_score }}/100 · {{ item.payment.fraud_risk_category }}{% else %}Not assessed{% endif %}</td>
+            <td><a class="payment-view" href="{% url 'payments:fraud-transaction' transaction_id=item.pk %}">Details</a></td>
           </tr>
         {% empty %}
-          <tr><td class="empty-state" colspan="8">No transactions match the selected filters.</td></tr>
+          <tr><td class="empty-state" colspan="8">No transactions match these filters.</td></tr>
         {% endfor %}
         </tbody>
       </table>

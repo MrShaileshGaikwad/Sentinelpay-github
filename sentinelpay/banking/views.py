@@ -30,10 +30,8 @@ from .models import (
     generate_beneficiary_destination_ref,
 )
 from .security import account_number_fingerprint, encrypt_account_number
+from .services import INITIAL_ACCOUNT_CREDIT, credit_account
 from payments.models import Payment
-
-
-DEMO_ACCOUNT_STARTING_BALANCE = Decimal("250000.00")
 
 
 def register(request):
@@ -50,14 +48,19 @@ def register(request):
                 last_name=user.last_name,
                 email=user.email,
             )
-            BankAccount.objects.create(
+            account = BankAccount.objects.create(
                 owner=user,
                 account_ref=generate_account_ref(),
                 account_type=BankAccount.AccountType.SAVINGS,
                 currency="INR",
-                balance=DEMO_ACCOUNT_STARTING_BALANCE,
                 account_status=BankAccount.AccountStatus.ACTIVE,
                 opened_at=timezone.now(),
+            )
+            credit_account(
+                account_id=account.pk,
+                amount=INITIAL_ACCOUNT_CREDIT,
+                transaction_type=Transaction.Type.SYSTEM_CREDIT,
+                description="Initial Account Credit",
             )
         login(request, user)
         messages.success(request, "Your SentinelPay account has been created.")
@@ -176,7 +179,11 @@ def recent_transactions_api(request):
                 ),
                 "processing_time_ms": item.processing_time_ms,
                 "fraud_decision": payment.fraud_decision if payment else "",
+                "fraud_decision_display": (
+                    payment.displayed_fraud_decision if payment else ""
+                ),
                 "fraud_score": payment.fraud_score if payment else None,
+                "risk_category": payment.fraud_risk_category if payment else None,
                 "channel": item.channel,
                 "detail_url": (
                     reverse("payments:detail", kwargs={"public_ref": payment.public_ref})

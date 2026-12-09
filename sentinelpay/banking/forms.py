@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -11,7 +12,7 @@ from django.utils import timezone
 
 from payments.gateway import SIMULATOR_MERCHANTS
 
-from .models import Beneficiary, Customer, Transaction
+from .models import BankAccount, Beneficiary, Customer, Transaction
 from .security import account_number_fingerprint
 
 
@@ -25,6 +26,33 @@ class CustomerRegistrationForm(UserCreationForm):
         self.fields["first_name"].required = True
         self.fields["last_name"].required = True
         self.fields["email"].required = True
+
+
+class AdminAccountCreditForm(forms.Form):
+    account = forms.ModelChoiceField(
+        queryset=BankAccount.objects.none(),
+        label="Customer account",
+    )
+    amount = forms.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        label="Credit amount",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = (
+            BankAccount.objects.select_related("owner")
+            .filter(account_status=BankAccount.AccountStatus.ACTIVE)
+            .order_by("owner__username", "account_ref")
+        )
+        self.fields["account"].label_from_instance = (
+            lambda account: (
+                f"{account.owner.get_username()} · {account.masked_ref} "
+                f"({account.currency})"
+            )
+        )
 
 
 class CustomerProfileForm(forms.ModelForm):

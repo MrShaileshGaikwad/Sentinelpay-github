@@ -51,6 +51,17 @@ def test_decision_boundaries():
     assert decide(80)[0] == "DECLINE"
 
 
+def test_risk_categories_use_the_presentation_bands():
+    assert decide(0)[1] == "LOW"
+    assert decide(29)[1] == "LOW"
+    assert decide(30)[1] == "MEDIUM"
+    assert decide(59)[1] == "MEDIUM"
+    assert decide(60)[1] == "HIGH"
+    assert decide(79)[1] == "HIGH"
+    assert decide(80)[1] == "CRITICAL"
+    assert decide(100)[1] == "CRITICAL"
+
+
 def test_score_is_capped_at_100():
     risky = ctx(
         amount=Decimal("900000.00"),
