@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -57,7 +57,12 @@ def _require_fraud_access(user):
 def _payment_queryset():
     return Payment.objects.select_related(
         "customer", "source_account", "beneficiary"
-    ).annotate(posted_debit=Sum("ledger_entries__amount"))
+    ).annotate(
+        posted_debit=Sum(
+            "ledger_entries__amount",
+            filter=Q(ledger_entries__account_id=F("source_account_id")),
+        )
+    )
 
 
 def _filtered_payments(request, queryset, form_class=PaymentFilterForm):
@@ -121,7 +126,11 @@ def payment_create(request):
                     pk=requested_beneficiary,
                     is_active=True,
                 ).filter(
-                    Q(owner=request.user) | Q(owner__isnull=True)
+                    Q(owner=request.user)
+                    | Q(
+                        owner__isnull=True,
+                        beneficiary_type=Beneficiary.BeneficiaryType.EXTERNAL,
+                    )
                 ).first()
             if beneficiary is None:
                 messages.error(request, "That beneficiary is no longer available.")

@@ -39,9 +39,11 @@ The customer opens `/profile/` from the workspace navigation. The form allows th
 
 ### Manage beneficiaries
 
-At `/beneficiaries/`, a signed-in customer can add, search, edit, and remove their own saved bank beneficiaries. The server scopes every management query to the authenticated user; removing a beneficiary deactivates it so existing transaction history remains intact. Account numbers are accepted only in the supported 9–18 digit range, confirmed on entry, encrypted with Fernet, and duplicate-checked with a keyed fingerprint. The UI displays only the last four digits. IFSC codes are format-validated and account type and nickname are optional. New entries remain `NOT_VERIFIED`; no bank verification is claimed.
+At `/beneficiaries/`, a signed-in customer can add, search, edit, and remove their own external bank beneficiaries or add another SentinelPay customer's account after internal verification. The server scopes every management query to the authenticated user; removing a beneficiary deactivates it so existing transaction history remains intact. External account numbers are accepted only in the supported 9–18 digit range, confirmed on entry, encrypted with Fernet, and duplicate-checked with a keyed fingerprint. The UI displays only the last four digits. External IFSC codes are format-validated and account type and nickname are optional. External entries remain `NOT_VERIFIED`; internal accounts are matched against an existing active SentinelPay account and are marked verified internally, not by a bank.
 
-The payment form links to beneficiary creation and returns to the payment form with the new beneficiary selected. The selector can be searched by visible name, bank, IFSC, or masked last four digits. Project-wide synthetic merchant beneficiaries remain selectable but are read-only to customers. The `NOT_VERIFIED` status reports that no bank verification occurred; it does not prevent use in the isolated demo transfer simulator.
+The payment form links to beneficiary creation and returns to the payment form with the new beneficiary selected. The selector can be searched by visible name, bank, IFSC, or masked last four digits. Project-wide synthetic merchant beneficiaries remain selectable but are read-only to customers. The `NOT_VERIFIED` status reports that no bank verification occurred; external saved details can be used only in the isolated demo simulator.
+
+SentinelPay customer beneficiaries reference the recipient's existing account record. They appear in the payment selector and are processed as internal demo transfers; no account details are recreated or sent to an external bank.
 
 ### 5. Start a payment
 
@@ -60,7 +62,7 @@ The one-time manual bank detail path is not a saved-beneficiary substitute: deta
 
 ### 6. Review the payment
 
-At `/payments/review/`, the server reconstructs and validates the form from the session draft. If the saved details are missing or no longer valid, the draft is removed and the customer is asked to restart. The review shows the amount, source account, recipient, masked beneficiary destination when present, and the selected route. Saved bank-account beneficiaries use the deterministic `SIM-BANK-TRANSFER` route and are processed as demo transfers.
+At `/payments/review/`, the server reconstructs and validates the form from the session draft. If the saved details are missing or no longer valid, the draft is removed and the customer is asked to restart. The review shows the amount, source account, recipient, masked beneficiary destination when present, and the route. External saved bank-account beneficiaries use the deterministic `SIM-BANK-TRANSFER` simulator route; internal customer beneficiaries settle directly between SentinelPay accounts after fraud approval.
 
 The customer may edit the details, cancel, or confirm. Cancelling removes the draft without creating a payment. Confirming sends a CSRF-protected POST. The review page does not decide the fraud result or payment outcome.
 
@@ -72,7 +74,7 @@ On confirmation, `payments.views.payment_review` calls `payments.services.create
 2. Creates a request fingerprint and checks the customer's idempotency key. An identical retry returns the original payment; a different request using the same key is rejected.
 3. Within a database transaction, looks up the source account while verifying ownership.
 4. Looks up the beneficiary while allowing only the customer's own or project-wide beneficiary.
-5. Resolves saved bank-account beneficiaries to the deterministic `SIM-BANK-TRANSFER` route. This route is local-only and does not contact a bank or payment network.
+5. Resolves saved bank-account beneficiaries to the deterministic `SIM-BANK-TRANSFER` route. SentinelPay customer beneficiaries are additionally checked against the recipient's active account and matching currency.
 6. Checks the available account balance.
 7. Builds a fraud context from persisted payment history, the beneficiary creation time, amount, and local time.
 8. Calls the existing deterministic rules engine in `fraud_engine/engine.py`.
@@ -86,7 +88,7 @@ The backend enforces the result before submission:
 
 - `DECLINE` becomes `REJECTED`; no simulator request or ledger debit is made.
 - `REVIEW` and `STEP_UP` become `HELD_FOR_REVIEW`; no debit is made and a fraud case is created. The step-up challenge flow is not implemented.
-- An approved payment becomes `SUBMITTED` and is passed to `payments.gateway.SimulatedGateway`. The simulator's selected route determines the outcome.
+- An approved external payment becomes `SUBMITTED` and is passed to `payments.gateway.SimulatedGateway`. An approved internal SentinelPay transfer bypasses the external simulator and posts both account sides atomically.
 
 | Simulator route | Recorded outcome | Debit behavior |
 | --- | --- | --- |
@@ -94,8 +96,9 @@ The backend enforces the result before submission:
 | `SIM-DECLINE` | `FAILED` | No debit. |
 | `SIM-TIMEOUT` | `UNKNOWN` | No debit; no automatic retry or reconciliation workflow. |
 | `SIM-ERROR` | `FAILED` | No debit. |
+| Internal SentinelPay transfer | `SUCCEEDED` | Sender debit and recipient credit are posted atomically with matching ledger entries. |
 
-All status changes use the state transition function in `payments/states.py`. In the same database transaction, the service creates a `banking_transaction` record tied to the payment, account, and optional beneficiary. Its status and risk score copy the actual persisted payment result. A successful simulator result decrements both available and ledger balances and creates the existing ledger debit; non-success outcomes do not change either balance. A timeout remains an unresolved gateway outcome with no debit; the local processing attempt still records its completion timestamp and elapsed duration.
+All status changes use the state transition function in `payments/states.py`. In the same database transaction, the service creates a `banking_transaction` record tied to the payment, source account, and optional beneficiary. Its status and risk score copy the actual persisted payment result. A successful external simulator result decrements the source available and ledger balances and creates a ledger debit; non-success outcomes do not change either balance. An approved internal transfer updates both accounts and creates a debit and credit ledger entry under the same payment; a recipient-side transaction record shares the payment reference in its description. A timeout remains an unresolved gateway outcome with no debit; the local processing attempt still records its completion timestamp and elapsed duration.
 
 ### 9. View the result
 

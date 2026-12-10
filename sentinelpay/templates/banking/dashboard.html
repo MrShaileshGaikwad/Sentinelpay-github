@@ -599,7 +599,21 @@
                     <div>
 
                         <span>Account holder</span>
-                        <strong>{% if customer_profile.full_name %}{{ customer_profile.full_name }}{% else %}Not provided{% endif %}</strong>
+                        <strong>{{ account.account_holder_name }}</strong>
+
+                    </div>
+
+                    <div>
+
+                        <span>Bank and branch</span>
+                        <strong>{{ account.bank_name }} · {{ account.branch_name }}</strong>
+
+                    </div>
+
+                    <div>
+
+                        <span>IFSC / CIF</span>
+                        <strong>{{ account.ifsc_code }} · {{ account.cif_number }}</strong>
 
                     </div>
 

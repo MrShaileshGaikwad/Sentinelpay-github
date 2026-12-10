@@ -58,7 +58,13 @@
       {% if beneficiary.has_bank_account %}
         <div class="form-note">
           <span class="form-note-icon" aria-hidden="true">i</span>
-          <span>After confirmation, ownership, balance and fraud checks run before the transfer is processed against your demo account.</span>
+          <span>
+            {% if beneficiary.beneficiary_type == "INTERNAL" %}
+              After confirmation, ownership, balance and fraud checks run before funds are moved from your account to this SentinelPay customer's account.
+            {% else %}
+              After confirmation, ownership, balance and fraud checks run before the transfer is processed against your demo account.
+            {% endif %}
+          </span>
         </div>
       {% else %}
         <div class="form-note">

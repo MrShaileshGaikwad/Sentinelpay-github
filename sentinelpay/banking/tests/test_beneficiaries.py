@@ -4,7 +4,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.urls import reverse
 
-from banking.models import Beneficiary, Transaction
+from banking.models import BankAccount, BankBranch, Beneficiary, Customer, Transaction
 from banking.security import (
     account_number_fingerprint,
     decrypt_account_number,
@@ -67,6 +67,78 @@ def test_customer_can_add_encrypted_beneficiary_and_only_sees_masked_number(clie
     assert response.status_code == 200
     assert b"9012" in response.content
     assert b"123456789012" not in response.content
+
+
+@pytest.mark.django_db
+def test_customer_can_verify_and_save_another_internal_account(
+    client, customer, other_customer
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    Customer.objects.create(
+        user=other_customer,
+        first_name="Customer",
+        last_name="B",
+    )
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000002",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+    )
+    client.force_login(customer)
+    url = reverse("beneficiary-create")
+    data = {
+        "internal_account_number": destination.account_ref,
+        "internal_ifsc_code": branch.ifsc_code,
+        "internal_nickname": "Friend",
+        "internal_action": "verify",
+    }
+
+    verified = client.post(url, data)
+    assert verified.status_code == 200
+    assert b"Account verified internally" in verified.content
+    assert b"Customer B" in verified.content
+    assert not Beneficiary.objects.filter(owner=customer).exists()
+
+    data.update({"internal_action": "add", "confirm_internal": "yes"})
+    saved = client.post(url, data)
+    assert saved.status_code == 302
+    beneficiary = Beneficiary.objects.get(owner=customer)
+    assert beneficiary.beneficiary_type == Beneficiary.BeneficiaryType.INTERNAL
+    assert beneficiary.destination_account == destination
+    assert beneficiary.name == "Customer B"
+    assert beneficiary.bank_code == "SENT0000001"
+    assert beneficiary.verification_status == Beneficiary.VerificationStatus.VERIFIED
+
+
+@pytest.mark.django_db
+def test_internal_beneficiary_rejects_self_and_wrong_ifsc(
+    client, customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    account.branch = branch
+    account.save(update_fields=["branch"])
+    client.force_login(customer)
+
+    self_response = client.post(
+        reverse("beneficiary-create"),
+        {
+            "internal_action": "verify",
+            "internal_account_number": account.account_ref,
+            "internal_ifsc_code": branch.ifsc_code,
+        },
+    )
+    wrong_ifsc_response = client.post(
+        reverse("beneficiary-create"),
+        {
+            "internal_action": "verify",
+            "internal_account_number": "100000000099",
+            "internal_ifsc_code": branch.ifsc_code,
+        },
+    )
+
+    assert b"cannot add your own account" in self_response.content
+    assert b"could not verify" in wrong_ifsc_response.content
 
 
 @pytest.mark.django_db

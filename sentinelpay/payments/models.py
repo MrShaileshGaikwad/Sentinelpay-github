@@ -68,7 +68,7 @@ class Payment(models.Model):
 
 
 class LedgerEntry(models.Model):
-    """Debit posted to an account for a payment. Negative amount means money left the account."""
+    """Payment ledger movement: negative debits and positive credits."""
 
     account = models.ForeignKey(BankAccount, on_delete=models.PROTECT, related_name="ledger_entries")
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="ledger_entries")

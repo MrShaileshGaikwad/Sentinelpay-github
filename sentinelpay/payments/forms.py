@@ -18,6 +18,8 @@ class BeneficiaryChoiceField(forms.ModelChoiceField):
         name = obj.nickname or obj.name
         bank = obj.bank_name or "Merchant"
         label = f"{name} · {bank} · {obj.masked_destination}"
+        if obj.beneficiary_type == Beneficiary.BeneficiaryType.INTERNAL:
+            label += " · SentinelPay customer"
         if obj.bank_code:
             label += f" · {obj.bank_code}"
         if obj.has_bank_account:
@@ -125,14 +127,37 @@ class PaymentForm(forms.Form):
                 "or ask an administrator to link an account."
             )
 
-        beneficiaries = Beneficiary.objects.filter(
-            (Q(owner=user) | Q(owner__isnull=True)), is_active=True
-        ).order_by("name")
+        beneficiaries = (
+            Beneficiary.objects.filter(is_active=True)
+            .filter(
+                Q(owner=user)
+                | Q(
+                    owner__isnull=True,
+                    beneficiary_type=Beneficiary.BeneficiaryType.EXTERNAL,
+                )
+            )
+            .order_by("name")
+        )
         self.fields["beneficiary"].queryset = beneficiaries
         if not beneficiaries.exists():
             self.fields["beneficiary"].help_text = (
                 "No active beneficiaries are available. You can still make a merchant "
                 "payment without selecting one."
+            )
+        initial_beneficiary = beneficiaries.filter(
+            pk=self.initial.get("beneficiary")
+        ).first()
+        if (
+            initial_beneficiary
+            and initial_beneficiary.beneficiary_type
+            == Beneficiary.BeneficiaryType.INTERNAL
+        ):
+            self.fields["merchant_code"].choices = [
+                *self.fields["merchant_code"].choices,
+                (SIMULATED_BANK_TRANSFER_CODE, "Internal SentinelPay transfer"),
+            ]
+            self.initial.setdefault(
+                "merchant_code", SIMULATED_BANK_TRANSFER_CODE
             )
         if (
             self.is_bound

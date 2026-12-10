@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditEvent
-from banking.models import BankAccount, Beneficiary, Customer, Transaction
+from banking.models import BankAccount, BankBranch, Beneficiary, Customer, Transaction
 from payments.models import LedgerEntry, Payment
 from payments.services import IdempotencyConflict, InsufficientFunds, PaymentError, create_payment
 from payments.states import InvalidTransition, transition
@@ -36,6 +36,20 @@ def balance(account):
     return account.balance
 
 
+def create_internal_beneficiary(owner, destination, created_at=None):
+    return Beneficiary.objects.create(
+        owner=owner,
+        beneficiary_type=Beneficiary.BeneficiaryType.INTERNAL,
+        destination_account=destination,
+        name=destination.account_holder_name,
+        destination_ref=destination.account_ref,
+        bank_name=destination.bank_name,
+        bank_code=destination.ifsc_code,
+        verification_status=Beneficiary.VerificationStatus.VERIFIED,
+        created_at=created_at or NOON - timedelta(days=30),
+    )
+
+
 @pytest.mark.django_db
 def test_successful_payment_debits_once_and_records_ledger(customer, account, old_beneficiary):
     p = pay(customer, account, old_beneficiary)
@@ -55,6 +69,189 @@ def test_successful_payment_debits_once_and_records_ledger(customer, account, ol
     assert timezone.is_aware(transaction_record.processed_at)
     assert transaction_record.processing_time_ms is not None
     assert transaction_record.processing_time_ms >= 0
+
+
+@pytest.mark.django_db
+def test_internal_beneficiary_is_available_in_payment_form(
+    client, customer, other_customer
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000021",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+        balance=Decimal("1000.00"),
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+    client.force_login(customer)
+
+    response = client.get(
+        reverse("payments:new"),
+        {"beneficiary": beneficiary.pk},
+    )
+
+    choices = {
+        str(value): label
+        for value, label in response.context["form"].fields["beneficiary"].choices
+        if value
+    }
+    assert str(beneficiary.pk) in choices
+    assert "SentinelPay customer" in choices[str(beneficiary.pk)]
+    assert str(response.context["form"]["beneficiary"].value()) == str(beneficiary.pk)
+    assert response.context["form"]["merchant_code"].value() == "SIM-BANK-TRANSFER"
+    assert b"Internal SentinelPay transfer" in response.content
+
+
+@pytest.mark.django_db
+def test_internal_transfer_moves_funds_to_recipient_atomically(
+    customer, other_customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000022",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+        balance=Decimal("1000.00"),
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+
+    payment = pay(
+        customer,
+        account,
+        beneficiary,
+        amount="25.00",
+        merchant="SIM-DECLINE",
+        key="internal-transfer",
+    )
+    retry = pay(
+        customer,
+        account,
+        beneficiary,
+        amount="25.00",
+        merchant="SIM-GROCERY",
+        key="internal-transfer",
+    )
+
+    assert retry.pk == payment.pk
+    assert Payment.objects.count() == 1
+    assert payment.status == Payment.Status.SUCCEEDED
+    assert payment.merchant_code == "SIM-BANK-TRANSFER"
+    assert payment.gateway_code == "INTERNAL_TRANSFER"
+    assert balance(account) == Decimal("249975.00")
+    assert balance(destination) == Decimal("1025.00")
+    account.refresh_from_db()
+    destination.refresh_from_db()
+    assert account.ledger_balance == Decimal("249975.00")
+    assert destination.ledger_balance == Decimal("1025.00")
+    entries = list(LedgerEntry.objects.filter(payment=payment).order_by("amount"))
+    assert [entry.amount for entry in entries] == [
+        Decimal("-25.00"),
+        Decimal("25.00"),
+    ]
+
+    sender_transaction = Transaction.objects.get(payment=payment)
+    recipient_transaction = Transaction.objects.get(account=destination)
+    assert sender_transaction.transaction_status == Transaction.Status.SUCCEEDED
+    assert recipient_transaction.transaction_status == Transaction.Status.SUCCEEDED
+    assert recipient_transaction.payment_id is None
+    assert str(payment.public_ref) in recipient_transaction.description
+
+
+@pytest.mark.django_db
+def test_internal_transfer_payment_page_confirms_and_shows_internal_receipt(
+    client, customer, other_customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000025",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+        balance=Decimal("1000.00"),
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+    client.force_login(customer)
+
+    response = client.get(
+        reverse("payments:new"),
+        {"beneficiary": beneficiary.pk},
+    )
+    assert str(response.context["form"]["beneficiary"].value()) == str(beneficiary.pk)
+
+    response = client.post(reverse("payments:new"), {
+        "recipient_method": "saved",
+        "source_account": account.pk,
+        "beneficiary": beneficiary.pk,
+        "amount": "25.00",
+        "merchant_code": "SIM-GROCERY",
+        "idempotency_key": "internal-payment-page",
+    })
+    assert response.status_code == 302
+    review = client.get(reverse("payments:review"))
+    assert b"funds are moved from your account to this SentinelPay customer's account" in review.content
+    response = client.post(reverse("payments:review"), {"confirm": "yes"})
+
+    assert response.status_code == 302
+    receipt = client.get(response["Location"])
+    assert b"Internal SentinelPay transfer" in receipt.content
+    assert b"100000000025" not in receipt.content
+    assert b"****0025" in receipt.content
+    assert balance(account) == Decimal("249975.00")
+    assert balance(destination) == Decimal("1025.00")
+
+
+@pytest.mark.django_db
+def test_internal_transfer_held_by_fraud_does_not_move_funds(
+    customer, other_customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000023",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+        balance=Decimal("1000.00"),
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+
+    payment = pay(
+        customer,
+        account,
+        beneficiary,
+        amount="150000.00",
+        key="held-internal-transfer",
+    )
+
+    assert payment.status == Payment.Status.HELD_FOR_REVIEW
+    assert balance(account) == Decimal("250000.00")
+    assert balance(destination) == Decimal("1000.00")
+    assert not LedgerEntry.objects.filter(payment=payment).exists()
+    assert not Transaction.objects.filter(account=destination).exists()
+
+
+@pytest.mark.django_db
+def test_internal_transfer_rejects_unavailable_recipient_account(
+    customer, other_customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000024",
+        branch=branch,
+        account_type=BankAccount.AccountType.SAVINGS,
+        balance=Decimal("1000.00"),
+        account_status=BankAccount.AccountStatus.FROZEN,
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+
+    with pytest.raises(PaymentError, match="recipient account is not available"):
+        pay(customer, account, beneficiary, amount="25.00", key="frozen-recipient")
+
+    assert Payment.objects.count() == 0
+    assert balance(account) == Decimal("250000.00")
+    assert balance(destination) == Decimal("1000.00")
 
 
 @pytest.mark.django_db
@@ -422,6 +619,13 @@ def test_registration_creates_customer_and_signs_user_in(client):
     assert int(client.session["_auth_user_id"]) == user.pk
     account = BankAccount.objects.get(owner=user)
     assert account.account_type == BankAccount.AccountType.SAVINGS
+    assert account.account_ref.isdigit()
+    assert len(account.account_ref) == 12
+    assert account.branch.ifsc_code == "SENT0000001"
+    assert account.bank_name == "SentinelPay Bank"
+    assert account.branch_name == "Pune Main Branch"
+    assert account.account_holder_name == "Mira Shah"
+    assert account.cif_number == profile.customer_number
     assert account.currency == "INR"
     assert account.balance == Decimal("500000.00")
     assert account.ledger_balance == Decimal("500000.00")
@@ -1114,6 +1318,29 @@ def test_statement_csv_is_customer_scoped_and_uses_ledger_debits(client, custome
     assert b"-500.00" not in response.content
     assert b"T-OTHER" not in response.content
     assert b"SIM-GROCERY" in response.content
+
+
+@pytest.mark.django_db
+def test_internal_transfer_statement_reports_only_the_sender_debit(
+    client, customer, other_customer, account
+):
+    branch = BankBranch.objects.get(branch_code="00001")
+    destination = BankAccount.objects.create(
+        owner=other_customer,
+        account_ref="100000000026",
+        branch=branch,
+        balance=Decimal("1000.00"),
+    )
+    beneficiary = create_internal_beneficiary(customer, destination)
+    pay(customer, account, beneficiary, amount="25.00", key="statement-internal")
+    client.force_login(customer)
+
+    response = client.get(reverse("payments:statement-csv"))
+
+    assert response.status_code == 200
+    columns = response.content.decode().splitlines()[1].split(",")
+    assert columns[5] == "25.00"
+    assert Decimal(columns[6]) == Decimal("25.00")
 
 
 @pytest.mark.django_db

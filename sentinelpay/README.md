@@ -7,13 +7,13 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 - Customer sign-in, account overview, masked synthetic account references, and a six-month chart of successful payments based on stored payment records.
 - Public customer registration with username/password authentication, a linked customer profile, and a clearly synthetic savings account with a one-time INR 500,000.00 initial system credit recorded in transaction history; no real bank account is opened or linked.
 - Indian-banking-style customer profiles with customer-editable contact details, synthetic customer numbers, explicit unknown KYC/risk states, and account type/status plus separate available and ledger balances.
-- User-scoped beneficiary management to add, search, edit, and remove bank recipients. Account numbers are Fernet-encrypted at rest, duplicate-checked with a keyed fingerprint, and masked in the UI. Manually entered accounts remain unverified; they can be used in the isolated demo transfer flow without implying real bank verification.
-- Two-step payment experience: select a saved beneficiary/merchant or enter one-time manual bank details, review, then confirm. Saved merchants and bank beneficiaries use deterministic simulator routes; one-time manual details remain review-only and are not saved.
-- A persistent transaction record for each payment, linked to its source account and optional beneficiary, with the recorded status, risk score, reference, and processing time.
+- User-scoped beneficiary management for external bank recipients and internally verified SentinelPay customer accounts. External account numbers are Fernet-encrypted at rest, duplicate-checked with a keyed fingerprint, and masked in the UI.
+- Two-step payment experience: select a saved merchant or beneficiary, review, then confirm. Merchant and external bank payments use deterministic simulator routes; internal SentinelPay transfers post a paired debit and credit after fraud approval; one-time manual bank details remain review-only.
+- Persistent sender and recipient transaction records, linked to payment and account history, with status, risk score, reference, and processing time.
 - Superuser-only direct account credits, applied atomically to available and ledger balances and recorded as ADMIN CREDIT transactions with an append-only actor audit event.
 - Timezone-aware transaction creation/completion timestamps, monotonic processing-duration measurements, and append-only audit events for transaction creation, status transitions, fraud decisions, and processing completion.
 - An authenticated, customer-scoped recent-transactions JSON endpoint and dashboard polling monitor (5-second default; configurable with `TRANSACTION_MONITOR_POLL_INTERVAL_MS`) that reports loading and refresh errors.
-- Explicit payment state machine, deterministic sandbox gateway outcomes, idempotency protection, and synchronized account ledger balances only after a successful simulator response.
+- Explicit payment state machine, deterministic sandbox gateway outcomes, idempotency protection, and synchronized account ledger balances after successful processing.
 - Eight explainable, deterministic fraud rules with stored scores, decision, triggered reasons, and ruleset version. This is a rules engine, not a trained AI model or calibrated fraud probability.
 - Append-only payment lifecycle and fraud audit events.
 - Staff-only fraud monitoring and case review. Payments held or rejected by fraud policy create a review case; reviewers can assign themselves, update the case status, and record an audited note.
@@ -39,7 +39,7 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 | Analytics CSV | `/analytics.csv` | Authenticated export of daily analytics for the selected reporting period |
 | Customer profile | `/profile/` | Authenticated customer can edit their name, email, Indian mobile, date of birth, and address |
 | Beneficiaries | `/beneficiaries/`, `/beneficiaries/add/` | Authenticated customer can add, edit, and remove personal beneficiaries |
-| Payment details and review | `/payments/new/`, `/payments/review/` | Customer-owned source account, saved merchant or bank beneficiaries, or transient manual bank-detail review |
+| Payment details and review | `/payments/new/`, `/payments/review/` | Customer-owned source account, saved merchant or bank beneficiaries (including internal SentinelPay customer transfers), or transient manual bank-detail review |
 | Payment history and statement | `/payments/`, `/payments/statement.csv` | Current customer's persisted payments and ledger debits |
 | Transaction history | `/transactions/` | Current customer's simulator and imported transaction records |
 | Recent transactions API | `/api/transactions/recent/` | Authenticated JSON feed scoped to accounts owned by the signed-in customer |
@@ -48,6 +48,8 @@ SentinelPay is a synthetic digital-banking and payment-fraud demonstration built
 | Django administration | `/admin/` | Django's built-in administration; access follows Django staff permissions |
 
 There is no email verification, self-service password reset, general settings page, standalone audit-history route, real-time notification feed, or external payment/fraud API in this project. Public registration creates a SentinelPay login, customer profile, savings account, and one recorded initial credit in a single database transaction; it does not open or connect a real bank account. Superuser account credits are similarly recorded with their operator in the audit trail. The interface does not present simulator results as live banking activity. Decorative animation and chart motion use CSS only and are disabled for reduced-motion preferences.
+
+Internal SentinelPay customer transfers are simulated locally. After fraud approval, the sender debit and recipient credit are posted atomically to both accounts' available and ledger balances, with transaction history recorded for each account. External bank details are not sent to a real bank or payment network.
 
 The profile stores only details a user supplies. Customer numbers use the `SYN` prefix; missing date of birth, mobile, address, KYC, and risk-assessment information remain clearly marked as not provided or not assessed. The profile form does not collect Aadhaar or PAN. Existing account balances are preserved during migration; the initial ledger balance is set to that current balance as a cutover snapshot, not represented as a reconstructed historical statement. Existing payments are backfilled as transaction records from their persisted payment outcomes.
 
@@ -210,7 +212,7 @@ The merchant code selects the simulator response:
 | `SIM-TIMEOUT` | Unknown outcome; no automatic retry or debit |
 | `SIM-ERROR` | Failure |
 
-Fraud decisions are enforced before the simulator call. Held and rejected payments do not post a ledger debit. Successful payments create one negative ledger entry and reduce the source account balance once.
+Fraud decisions are enforced before simulator processing or internal settlement. Held and rejected payments do not post ledger entries. Successful external payments create a source debit; successful internal transfers create matching sender debit and recipient credit entries atomically.
 
 ## Manual bank details and payment-provider limitation
 
@@ -220,11 +222,11 @@ The current `SimulatedGateway` accepts a merchant code and returns a determinist
 
 ## Scope and limitations
 
-- The account data and gateway are synthetic; there are no real transfers, inbound payments, fees, or payment-provider integrations. Transaction records reflect the local simulator outcome only.
+- The account data and gateway are synthetic; there are no transfers to real banks, inbound external payments, fees, or payment-provider integrations. Transaction records reflect local simulator or internal demo outcomes only.
 - The fraud rules and thresholds are fixed demonstration policy. Device/IP rules remain inactive because this app does not collect those signals.
-- Step-up authentication, payment reconciliation for unknown gateway outcomes, double-entry accounting, analyst case escalation notifications, PDF statements, real-time push updates, and production MySQL verification are not implemented.
+- Step-up authentication, payment reconciliation for unknown external gateway outcomes, general double-entry accounting across all payment routes, analyst case escalation notifications, PDF statements, real-time push updates, and production MySQL verification are not implemented.
 - Review cases are automatically created for held/rejected fraud decisions. The case workflow supports new, investigating, escalated, resolved, and false-positive states with audited updates.
-- Beneficiaries can be customer-owned or project-wide. Project-wide entries are available to every customer and can be created in Django admin by leaving the owner blank; `seed_demo` creates a shared sample utility beneficiary. Beneficiaries do not yet have a customer-facing management screen.
+- External beneficiaries can be customer-owned or project-wide. Project-wide entries are available to every customer and can be created in Django admin by leaving the owner blank; `seed_demo` creates a shared sample utility beneficiary. Internal SentinelPay beneficiaries are private and reference another customer's existing account.
 - Customer KYC and risk values are status placeholders, not identity verification or a customer risk assessment. Account and transaction data does not represent a real bank account or bank-issued record.
 - Statements include requested amounts and ledger-backed debits; they are not bank-issued statements.
 - External web fonts are not required. Bootstrap styling is implemented locally in the project stylesheet.

@@ -15,7 +15,10 @@ def generate_customer_number():
 
 
 def generate_account_ref():
-    return f"SYN-ACC-{uuid4().hex[:16].upper()}"
+    while True:
+        candidate = str(100000000000 + uuid4().int % 900000000000)
+        if not BankAccount.objects.filter(account_ref=candidate).exists():
+            return candidate
 
 
 def generate_beneficiary_destination_ref():
@@ -90,6 +93,20 @@ class Customer(models.Model):
         )
 
 
+class BankBranch(models.Model):
+    bank_name = models.CharField(max_length=100, default="SentinelPay Bank")
+    branch_name = models.CharField(max_length=100)
+    branch_code = models.CharField(max_length=12, unique=True)
+    ifsc_code = models.CharField(max_length=11, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["branch_code"]
+
+    def __str__(self):
+        return f"{self.bank_name} · {self.branch_name}"
+
+
 class BankAccount(models.Model):
     class AccountType(models.TextChoices):
         SAVINGS = "SAVINGS", "Savings"
@@ -105,6 +122,13 @@ class BankAccount(models.Model):
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="accounts"
+    )
+    branch = models.ForeignKey(
+        BankBranch,
+        on_delete=models.PROTECT,
+        related_name="accounts",
+        null=True,
+        blank=True,
     )
     account_ref = models.CharField(
         max_length=34, unique=True, db_column="account_number"
@@ -150,8 +174,38 @@ class BankAccount(models.Model):
     def masked_ref(self):
         return f"****{self.account_ref[-4:]}"
 
+    @property
+    def account_holder_name(self):
+        profile = Customer.objects.filter(user_id=self.owner_id).first()
+        return (
+            (profile.full_name if profile else "")
+            or self.owner.get_full_name()
+            or self.owner.get_username()
+        )
+
+    @property
+    def bank_name(self):
+        return self.branch.bank_name if self.branch_id else "SentinelPay Bank"
+
+    @property
+    def ifsc_code(self):
+        return self.branch.ifsc_code if self.branch_id else ""
+
+    @property
+    def branch_name(self):
+        return self.branch.branch_name if self.branch_id else ""
+
+    @property
+    def cif_number(self):
+        profile = Customer.objects.filter(user_id=self.owner_id).first()
+        return profile.customer_number if profile else ""
+
 
 class Beneficiary(models.Model):
+    class BeneficiaryType(models.TextChoices):
+        EXTERNAL = "EXTERNAL", "Other bank"
+        INTERNAL = "INTERNAL", "SentinelPay customer"
+
     class AccountType(models.TextChoices):
         SAVINGS = "SAVINGS", "Savings"
         CURRENT = "CURRENT", "Current"
@@ -166,6 +220,18 @@ class Beneficiary(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="beneficiaries",
+        null=True,
+        blank=True,
+    )
+    beneficiary_type = models.CharField(
+        max_length=10,
+        choices=BeneficiaryType.choices,
+        default=BeneficiaryType.EXTERNAL,
+    )
+    destination_account = models.ForeignKey(
+        BankAccount,
+        on_delete=models.PROTECT,
+        related_name="beneficiary_links",
         null=True,
         blank=True,
     )
@@ -202,6 +268,11 @@ class Beneficiary(models.Model):
                 fields=["owner", "account_number_fingerprint"],
                 name="unique_beneficiary_account_per_owner",
             ),
+            models.UniqueConstraint(
+                fields=["owner", "destination_account"],
+                condition=Q(destination_account__isnull=False),
+                name="unique_internal_beneficiary_per_owner",
+            ),
         ]
 
     def __str__(self):
@@ -209,12 +280,38 @@ class Beneficiary(models.Model):
 
     @property
     def has_bank_account(self):
-        return bool(self.encrypted_account_number)
+        return bool(self.encrypted_account_number or self.destination_account_id)
 
     @property
     def masked_destination(self):
+        if self.destination_account_id:
+            return self.destination_account.masked_ref
         last4 = self.account_number_last4 or self.destination_ref[-4:]
         return f"••••{last4}" if last4 else "Not provided"
+
+    @property
+    def display_bank_name(self):
+        return (
+            self.destination_account.bank_name
+            if self.destination_account_id
+            else self.bank_name
+        )
+
+    @property
+    def display_bank_code(self):
+        return (
+            self.destination_account.ifsc_code
+            if self.destination_account_id
+            else self.bank_code
+        )
+
+    @property
+    def display_account_type(self):
+        return (
+            self.destination_account.account_type
+            if self.destination_account_id
+            else self.account_type
+        )
 
 
 class Transaction(models.Model):

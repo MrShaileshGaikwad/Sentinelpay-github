@@ -5,8 +5,9 @@ Idempotency: (customer, idempotency_key) is unique in the database. A repeat
 with the same fingerprint returns the original payment. A repeat with a
 different fingerprint raises IdempotencyConflict.
 
-Money: a debit is posted only when the simulator reports SUCCESS. TIMEOUT
-leaves the payment UNKNOWN with no debit, and the system never retries it
+Money: external simulator payments post a debit only on SUCCESS. Approved
+internal transfers post a paired debit and credit atomically. TIMEOUT leaves an
+external payment UNKNOWN with no debit, and the system never retries it
 automatically.
 """
 from datetime import timedelta
@@ -21,6 +22,7 @@ from django.utils import timezone
 
 from audit.services import record_event
 from banking.models import BankAccount, Beneficiary, Transaction
+from banking.services import MAX_ACCOUNT_BALANCE
 from fraud_engine.engine import PaymentContext, evaluate
 
 from .gateway import (
@@ -109,6 +111,75 @@ def _post_debit(payment: Payment) -> bool:
     return True
 
 
+def _post_internal_transfer(payment: Payment, destination: BankAccount) -> bool:
+    source = payment.source_account
+    amount = payment.amount
+    if (
+        destination.balance + amount > MAX_ACCOUNT_BALANCE
+        or destination.ledger_balance + amount > MAX_ACCOUNT_BALANCE
+    ):
+        return False
+
+    debited = BankAccount.objects.filter(
+        pk=source.pk,
+        balance__gte=amount,
+        ledger_balance__gte=amount,
+    ).update(
+        balance=F("balance") - amount,
+        ledger_balance=F("ledger_balance") - amount,
+    )
+    if debited != 1:
+        return False
+
+    credited = BankAccount.objects.filter(
+        pk=destination.pk,
+        account_status=BankAccount.AccountStatus.ACTIVE,
+        balance__lte=MAX_ACCOUNT_BALANCE - amount,
+        ledger_balance__lte=MAX_ACCOUNT_BALANCE - amount,
+    ).update(
+        balance=F("balance") + amount,
+        ledger_balance=F("ledger_balance") + amount,
+    )
+    if credited != 1:
+        raise PaymentError("Recipient account changed while the transfer was processing.")
+
+    LedgerEntry.objects.create(
+        account=source, payment=payment, amount=-amount
+    )
+    LedgerEntry.objects.create(
+        account=destination, payment=payment, amount=amount
+    )
+    return True
+
+
+def _record_internal_receipt(payment, destination, processed_at, processing_time_ms):
+    source = payment.source_account
+    transaction_record = Transaction.objects.create(
+        account=destination,
+        transaction_type=Transaction.Type.TRANSFER,
+        description=f"Received from {source.account_holder_name[:90]} · {payment.public_ref}",
+        amount=payment.amount,
+        currency=payment.currency,
+        transaction_status=Transaction.Status.SUCCEEDED,
+        risk_score=payment.fraud_score,
+        created_at=payment.created_at,
+        processed_at=processed_at,
+        processing_time_ms=processing_time_ms,
+    )
+    record_event(
+        actor=payment.customer,
+        action="TRANSACTION_CREATED",
+        object_type="Transaction",
+        object_id=transaction_record.pk,
+        correlation_id=payment.public_ref,
+        metadata={
+            "transaction_type": transaction_record.transaction_type,
+            "direction": "CREDIT",
+            "payment_reference": str(payment.public_ref),
+        },
+    )
+
+
 def _record_stage(payment, customer, action, label):
     record_event(
         actor=customer,
@@ -147,20 +218,52 @@ def _process(
     now,
     started_at_ns,
 ):
-    account = BankAccount.objects.select_for_update().filter(
-        pk=account_id, owner=customer
-    ).first()
-    if account is None:
-        raise PaymentError("Source account was not found.")
-    if account.account_status != BankAccount.AccountStatus.ACTIVE:
-        raise PaymentError("Payments can only be made from an active account.")
     beneficiary = None
     if beneficiary_id is not None:
-        beneficiary = Beneficiary.objects.filter(pk=beneficiary_id).filter(
+        beneficiary = Beneficiary.objects.select_for_update().filter(pk=beneficiary_id).filter(
             Q(owner=customer) | Q(owner__isnull=True)
         ).filter(is_active=True).first()
         if beneficiary is None:
             raise PaymentError("Beneficiary was not found.")
+
+    destination_account_id = (
+        beneficiary.destination_account_id
+        if beneficiary
+        and beneficiary.beneficiary_type == Beneficiary.BeneficiaryType.INTERNAL
+        else None
+    )
+    account_ids = [account_id]
+    if destination_account_id is not None:
+        account_ids.append(destination_account_id)
+    locked_accounts = {
+        item.pk: item
+        for item in BankAccount.objects.select_for_update()
+        .filter(pk__in=account_ids)
+        .order_by("pk")
+    }
+    account = locked_accounts.get(account_id)
+    if account is None or account.owner_id != customer.pk:
+        raise PaymentError("Source account was not found.")
+    if account.account_status != BankAccount.AccountStatus.ACTIVE:
+        raise PaymentError("Payments can only be made from an active account.")
+
+    destination_account = None
+    is_internal_transfer = bool(
+        beneficiary
+        and beneficiary.beneficiary_type == Beneficiary.BeneficiaryType.INTERNAL
+    )
+    if is_internal_transfer:
+        destination_account = locked_accounts.get(destination_account_id)
+        if (
+            beneficiary.owner_id != customer.pk
+            or destination_account is None
+            or destination_account.owner_id == customer.pk
+            or destination_account.account_status != BankAccount.AccountStatus.ACTIVE
+        ):
+            raise PaymentError("The SentinelPay recipient account is not available.")
+        if destination_account.currency != account.currency:
+            raise PaymentError("Sender and recipient accounts must use the same currency.")
+
     if merchant_code == SIMULATED_BANK_TRANSFER_CODE and not (
         beneficiary and beneficiary.has_bank_account
     ):
@@ -249,22 +352,33 @@ def _process(
         _transition_payment(payment, transaction_record, Status.HELD_FOR_REVIEW, customer)
     else:
         _transition_payment(payment, transaction_record, Status.SUBMITTED, customer)
-        _record_stage(payment, customer, "PAYMENT_SUBMITTED", "Submitted to payment simulator")
-        response = SimulatedGateway().submit(merchant_code, amount, reference=str(payment.public_ref))
-        payment.gateway_code = response.code
-        payment.save(update_fields=["gateway_code", "updated_at"])
-        if response.outcome is GatewayOutcome.SUCCESS:
-            if _post_debit(payment):
+        if is_internal_transfer:
+            _record_stage(payment, customer, "PAYMENT_SUBMITTED", "Internal SentinelPay transfer initiated")
+            if _post_internal_transfer(payment, destination_account):
+                payment.gateway_code = "INTERNAL_TRANSFER"
+                payment.save(update_fields=["gateway_code", "updated_at"])
                 _transition_payment(payment, transaction_record, Status.SUCCEEDED, customer)
             else:
-                # Simulator said success but the balance check failed at posting. Flagged for reconciliation.
-                payment.gateway_code = "SIM_POST_REJECTED"
+                payment.gateway_code = "INTERNAL_POST_REJECTED"
                 payment.save(update_fields=["gateway_code", "updated_at"])
                 _transition_payment(payment, transaction_record, Status.FAILED, customer)
-        elif response.outcome is GatewayOutcome.TIMEOUT:
-            _transition_payment(payment, transaction_record, Status.UNKNOWN, customer)
         else:
-            _transition_payment(payment, transaction_record, Status.FAILED, customer)
+            _record_stage(payment, customer, "PAYMENT_SUBMITTED", "Submitted to payment simulator")
+            response = SimulatedGateway().submit(merchant_code, amount, reference=str(payment.public_ref))
+            payment.gateway_code = response.code
+            payment.save(update_fields=["gateway_code", "updated_at"])
+            if response.outcome is GatewayOutcome.SUCCESS:
+                if _post_debit(payment):
+                    _transition_payment(payment, transaction_record, Status.SUCCEEDED, customer)
+                else:
+                    # Simulator said success but the balance check failed at posting. Flagged for reconciliation.
+                    payment.gateway_code = "SIM_POST_REJECTED"
+                    payment.save(update_fields=["gateway_code", "updated_at"])
+                    _transition_payment(payment, transaction_record, Status.FAILED, customer)
+            elif response.outcome is GatewayOutcome.TIMEOUT:
+                _transition_payment(payment, transaction_record, Status.UNKNOWN, customer)
+            else:
+                _transition_payment(payment, transaction_record, Status.FAILED, customer)
 
     if payment.status in (Status.HELD_FOR_REVIEW, Status.REJECTED):
         severity = (
@@ -290,6 +404,13 @@ def _process(
     transaction_record.save(
         update_fields=["processed_at", "processing_time_ms"]
     )
+    if is_internal_transfer and payment.status == Status.SUCCEEDED:
+        _record_internal_receipt(
+            payment,
+            destination_account,
+            processed_at,
+            transaction_record.processing_time_ms,
+        )
     record_event(
         actor=customer,
         action="TRANSACTION_PROCESSING_COMPLETED",

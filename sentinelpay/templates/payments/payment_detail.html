@@ -31,7 +31,7 @@
         <div class="detail-row"><dt>Transaction ID</dt><dd>{{ transaction.transaction_reference|default:"—" }}</dd></div>
         <div class="detail-row"><dt>Transaction type</dt><dd>{{ transaction.get_transaction_type_display|default:"—" }}</dd></div>
         <div class="detail-row"><dt>Transaction status</dt><dd>{{ payment.get_status_display }}</dd></div>
-        <div class="detail-row"><dt>Gateway code</dt><dd>{{ payment.gateway_code|default:"—" }}</dd></div>
+        <div class="detail-row"><dt>{% if payment.beneficiary.beneficiary_type == "INTERNAL" %}Processing route{% else %}Gateway code{% endif %}</dt><dd>{% if payment.beneficiary.beneficiary_type == "INTERNAL" %}Internal SentinelPay transfer{% else %}{{ payment.gateway_code|default:"—" }}{% endif %}</dd></div>
         <div class="detail-row"><dt>Date and time</dt><dd>{{ payment.created_at|date:"d M Y · H:i:s" }}</dd></div>
       </dl>
     </section>
@@ -51,7 +51,7 @@
     <section class="panel detail-panel receipt-card receipt-wide">
       <h2 class="detail-heading">Ledger activity</h2>
       {% for e in ledger_entries %}
-        <div class="ledger-row"><span>{{ e.created_at|date:"d M Y · H:i:s" }} · {{ e.account.account_ref }}</span><strong>{{ e.amount }} {{ payment.currency }}</strong></div>
+        <div class="ledger-row"><span>{{ e.created_at|date:"d M Y · H:i:s" }} · {{ e.account.masked_ref }}</span><strong>{{ e.amount }} {{ payment.currency }}</strong></div>
       {% empty %}
         <p class="section-caption mb-0">No money moved for this payment. Ledger entries will appear here if funds are posted.</p>
       {% endfor %}

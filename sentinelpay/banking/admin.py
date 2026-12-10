@@ -5,7 +5,7 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path
 
-from .models import BankAccount, Beneficiary, Customer, Transaction
+from .models import BankAccount, BankBranch, Beneficiary, Customer, Transaction
 from .forms import AdminAccountCreditForm
 from .services import AccountCreditError, credit_account
 
@@ -13,8 +13,32 @@ from .services import AccountCreditError, credit_account
 @admin.register(BankAccount)
 class BankAccountAdmin(admin.ModelAdmin):
     change_list_template = "admin/banking/bankaccount/change_list.html"
-    list_display = ("account_ref", "owner", "currency", "balance", "ledger_balance", "account_status")
-    search_fields = ("account_ref", "owner__username", "owner__email")
+    list_display = (
+        "account_ref",
+        "owner",
+        "account_type",
+        "bank_name_display",
+        "ifsc_display",
+        "currency",
+        "balance",
+        "ledger_balance",
+        "account_status",
+    )
+    search_fields = (
+        "account_ref",
+        "owner__username",
+        "owner__email",
+        "branch__branch_name",
+        "branch__ifsc_code",
+    )
+
+    @admin.display(description="Bank")
+    def bank_name_display(self, obj):
+        return obj.bank_name
+
+    @admin.display(description="IFSC")
+    def ifsc_display(self, obj):
+        return obj.ifsc_code
 
     def get_urls(self):
         custom_urls = [
@@ -64,6 +88,7 @@ class BankAccountAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Customer)
+admin.site.register(BankBranch)
 
 
 @admin.register(Beneficiary)

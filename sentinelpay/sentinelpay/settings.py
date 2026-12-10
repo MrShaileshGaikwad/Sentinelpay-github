@@ -17,6 +17,12 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "insecure-dev-key-replace-befor
 BANK_DETAILS_ENCRYPTION_KEY = os.environ.get("BANK_DETAILS_ENCRYPTION_KEY", "").strip()
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
+SENTINELPAY_BANK_NAME = os.environ.get("SENTINELPAY_BANK_NAME", "SentinelPay Bank")
+SENTINELPAY_BRANCH_NAME = os.environ.get(
+    "SENTINELPAY_BRANCH_NAME", "Pune Main Branch"
+)
+SENTINELPAY_BRANCH_CODE = os.environ.get("SENTINELPAY_BRANCH_CODE", "00001")
+SENTINELPAY_IFSC_CODE = os.environ.get("SENTINELPAY_IFSC_CODE", "SENT0000001")
 
 INSTALLED_APPS = [
     "django.contrib.admin",

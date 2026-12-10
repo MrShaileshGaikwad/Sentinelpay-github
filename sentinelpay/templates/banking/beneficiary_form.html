@@ -10,7 +10,54 @@
       <p class="page-subtitle">Account numbers are encrypted at rest and shown masked after saving.</p>
     </div>
   </header>
-  <section class="panel form-panel">
+  <nav class="administration-tabs" aria-label="Beneficiary type">
+    <a href="#internal-beneficiary">SentinelPay customer</a>
+    <a href="#external-beneficiary">Other bank account</a>
+  </nav>
+  <section class="panel form-panel" id="internal-beneficiary">
+    <h2 class="section-title">Add a SentinelPay customer</h2>
+    <p class="section-caption">Verify an existing active SentinelPay account. These details are illustrative simulation data.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if return_to_payment %}<input type="hidden" name="next" value="payment">{% endif %}
+      <input type="hidden" name="internal_action" value="verify">
+      <div class="form-field">
+        <label for="internal-account-number">Account number</label>
+        <input id="internal-account-number" name="internal_account_number" value="{{ internal_values.account_number }}" inputmode="numeric" autocomplete="off" required>
+      </div>
+      <div class="form-field">
+        <label for="internal-ifsc">Fictional IFSC code</label>
+        <input id="internal-ifsc" name="internal_ifsc_code" value="{{ internal_values.ifsc_code }}" maxlength="11" autocomplete="off" required>
+      </div>
+      <div class="form-field">
+        <label for="internal-nickname">Nickname (optional)</label>
+        <input id="internal-nickname" name="internal_nickname" value="{{ internal_values.nickname }}" maxlength="50">
+      </div>
+      <button class="btn btn-primary" type="submit">Verify account</button>
+    </form>
+    {% if internal_verified %}
+      <div class="account-credit-intro">
+        <div>
+          <h3 class="section-title">Account verified internally</h3>
+          <p>{{ internal_verified.account_holder_name }} · {{ internal_verified.masked_ref }}</p>
+          <p>{{ internal_verified.bank_name }} · {{ internal_verified.ifsc_code }} · {{ internal_verified.branch_name }}</p>
+          <p>{{ internal_verified.get_account_type_display }}</p>
+        </div>
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        {% if return_to_payment %}<input type="hidden" name="next" value="payment">{% endif %}
+        <input type="hidden" name="internal_action" value="add">
+        <input type="hidden" name="internal_account_number" value="{{ internal_values.account_number }}">
+        <input type="hidden" name="internal_ifsc_code" value="{{ internal_values.ifsc_code }}">
+        <input type="hidden" name="internal_nickname" value="{{ internal_values.nickname }}">
+        <label><input type="checkbox" name="confirm_internal" value="yes" required> I confirm these verified details.</label>
+        <button class="btn btn-primary" type="submit">Add beneficiary</button>
+      </form>
+    {% endif %}
+  </section>
+  <section class="panel form-panel" id="external-beneficiary">
+    <h2 class="section-title">Add an other-bank beneficiary</h2>
     {% if form.non_field_errors %}
       <div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>
     {% endif %}

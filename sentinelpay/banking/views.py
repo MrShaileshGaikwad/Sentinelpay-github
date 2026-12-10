@@ -26,6 +26,7 @@ from .forms import (
 )
 from .models import (
     BankAccount,
+    BankBranch,
     Beneficiary,
     Customer,
     Transaction,
@@ -38,6 +39,7 @@ from .services import AccountCreditError
 from payments.models import Payment
 from fraud_engine.engine import RULES, RULESET_VERSION
 from audit.models import AuditEvent
+from audit.services import record_event
 
 
 def register(request):
@@ -54,9 +56,18 @@ def register(request):
                 last_name=user.last_name,
                 email=user.email,
             )
+            branch, _ = BankBranch.objects.get_or_create(
+                branch_code=settings.SENTINELPAY_BRANCH_CODE,
+                defaults={
+                    "bank_name": settings.SENTINELPAY_BANK_NAME,
+                    "branch_name": settings.SENTINELPAY_BRANCH_NAME,
+                    "ifsc_code": settings.SENTINELPAY_IFSC_CODE,
+                },
+            )
             account = BankAccount.objects.create(
                 owner=user,
                 account_ref=generate_account_ref(),
+                branch=branch,
                 account_type=BankAccount.AccountType.SAVINGS,
                 currency="INR",
                 account_status=BankAccount.AccountStatus.ACTIVE,
@@ -540,7 +551,7 @@ def dashboard(request):
     analytics = _analytics_context(request, request.user, payments)
     context = {
         "customer_profile": profile,
-        "accounts": request.user.accounts.all(),
+        "accounts": request.user.accounts.select_related("branch").all(),
         "recent_transactions": Transaction.objects.filter(
             account__owner=request.user
         ).select_related("account", "beneficiary", "payment")[:10],
@@ -723,6 +734,76 @@ def beneficiary_create(request):
     return_to_payment = (
         request.POST.get("next") if request.method == "POST" else request.GET.get("next")
     ) == "payment"
+    internal_verified = None
+    internal_values = {
+        "account_number": request.POST.get("internal_account_number", "").strip(),
+        "ifsc_code": request.POST.get("internal_ifsc_code", "").strip().upper(),
+        "nickname": request.POST.get("internal_nickname", "").strip(),
+    }
+    if request.method == "POST" and request.POST.get("internal_action"):
+        destination = BankAccount.objects.select_related(
+            "owner", "branch"
+        ).filter(
+            account_ref=internal_values["account_number"],
+            branch__ifsc_code=internal_values["ifsc_code"],
+            account_status=BankAccount.AccountStatus.ACTIVE,
+            branch__is_active=True,
+        ).first()
+        if destination is None:
+            messages.error(
+                request,
+                "We could not verify an active SentinelPay account with those details.",
+            )
+        elif destination.owner_id == request.user.pk:
+            messages.error(request, "You cannot add your own account as a beneficiary.")
+        elif len(internal_values["nickname"]) > 50:
+            messages.error(request, "Nickname must be 50 characters or fewer.")
+        else:
+            internal_verified = destination
+            if request.POST.get("internal_action") == "add":
+                if request.POST.get("confirm_internal") != "yes":
+                    messages.error(request, "Confirm the verified beneficiary details first.")
+                elif Beneficiary.objects.filter(
+                    owner=request.user,
+                    destination_account=destination,
+                ).exists():
+                    messages.error(request, "This SentinelPay account is already saved.")
+                else:
+                    beneficiary = Beneficiary.objects.create(
+                        owner=request.user,
+                        beneficiary_type=Beneficiary.BeneficiaryType.INTERNAL,
+                        destination_account=destination,
+                        name=destination.account_holder_name,
+                        nickname=internal_values["nickname"],
+                        bank_name=destination.bank_name,
+                        bank_code=destination.ifsc_code,
+                        account_type=destination.account_type,
+                        destination_ref=generate_beneficiary_destination_ref(),
+                        verification_status=Beneficiary.VerificationStatus.VERIFIED,
+                    )
+                    record_event(
+                        actor=request.user,
+                        action="INTERNAL_BENEFICIARY_CREATED",
+                        object_type="Beneficiary",
+                        object_id=beneficiary.pk,
+                        metadata={"destination_account_id": destination.pk},
+                    )
+                    messages.success(request, "SentinelPay beneficiary saved.")
+                    return redirect("beneficiary-list")
+        form = BeneficiaryForm(user=request.user)
+        return render(
+            request,
+            "banking/beneficiary_form.html",
+            {
+                "form": form,
+                "page_title": "Add a beneficiary",
+                "submit_label": "Save beneficiary",
+                "return_to_payment": return_to_payment,
+                "internal_verified": internal_verified,
+                "internal_values": internal_values,
+            },
+        )
+
     form = BeneficiaryForm(
         request.POST or None,
         user=request.user,
@@ -765,6 +846,8 @@ def beneficiary_create(request):
             "page_title": "Add a beneficiary",
             "submit_label": "Save beneficiary",
             "return_to_payment": return_to_payment,
+            "internal_verified": internal_verified,
+            "internal_values": internal_values,
         },
     )
 
