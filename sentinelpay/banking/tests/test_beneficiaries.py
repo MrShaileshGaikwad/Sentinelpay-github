@@ -216,7 +216,7 @@ def test_beneficiary_edit_and_remove_are_owner_scoped_and_preserve_history(
 
 
 @pytest.mark.django_db
-def test_bank_beneficiary_returns_selected_and_processes_a_demo_transfer(
+def test_bank_beneficiary_returns_selected_and_uses_the_chosen_simulator_outcome(
     client, customer, account
 ):
     client.force_login(customer)
@@ -257,19 +257,19 @@ def test_bank_beneficiary_returns_selected_and_processes_a_demo_transfer(
     response = client.post(reverse("payments:review"), {"confirm": "yes"})
     assert response.status_code == 302
     payment = Payment.objects.get()
-    assert payment.status == Payment.Status.SUCCEEDED
-    assert payment.merchant_code == SIMULATED_BANK_TRANSFER_CODE
-    assert payment.gateway_code == "SIM_SUCCESS"
+    assert payment.status == Payment.Status.FAILED
+    assert payment.merchant_code == "SIM-DECLINE"
+    assert payment.gateway_code == "SIM_DECLINED"
     assert payment.beneficiary_id == beneficiary.pk
     transaction = Transaction.objects.get(payment=payment)
     assert transaction.transaction_type == Transaction.Type.TRANSFER
-    assert transaction.transaction_status == Transaction.Status.SUCCEEDED
+    assert transaction.transaction_status == Transaction.Status.FAILED
     assert transaction.beneficiary_id == beneficiary.pk
-    assert LedgerEntry.objects.get(payment=payment).amount == Decimal("-25.00")
+    assert not LedgerEntry.objects.filter(payment=payment).exists()
     assert beneficiary.verification_status == Beneficiary.VerificationStatus.NOT_VERIFIED
     account.refresh_from_db()
-    assert account.balance == Decimal("249975.00")
-    assert account.ledger_balance == Decimal("249975.00")
+    assert account.balance == Decimal("250000.00")
+    assert account.ledger_balance == Decimal("250000.00")
 
 
 @pytest.mark.django_db
@@ -289,7 +289,7 @@ def test_demo_bank_transfer_route_requires_a_saved_bank_beneficiary(customer, ac
 
 
 @pytest.mark.django_db
-def test_payment_service_routes_unverified_bank_beneficiary_to_demo_success(
+def test_payment_service_honors_decline_for_unverified_bank_beneficiary(
     customer, account
 ):
     beneficiary = create_saved_beneficiary(customer)
@@ -303,9 +303,11 @@ def test_payment_service_routes_unverified_bank_beneficiary_to_demo_success(
         idempotency_key="direct-bank-beneficiary",
     )
 
-    assert payment.status == Payment.Status.SUCCEEDED
-    assert payment.merchant_code == SIMULATED_BANK_TRANSFER_CODE
+    assert payment.status == Payment.Status.FAILED
+    assert payment.merchant_code == "SIM-DECLINE"
     assert payment.beneficiary_id == beneficiary.pk
-    assert Transaction.objects.get(payment=payment).transaction_status == Transaction.Status.SUCCEEDED
+    assert Transaction.objects.get(payment=payment).transaction_status == Transaction.Status.FAILED
+    assert payment.gateway_code == "SIM_DECLINED"
+    assert not LedgerEntry.objects.filter(payment=payment).exists()
     account.refresh_from_db()
-    assert account.balance == Decimal("249975.00")
+    assert account.balance == Decimal("250000.00")

@@ -246,7 +246,8 @@ class PaymentForm(forms.Form):
         if (
             cleaned_data.get("recipient_method") == "saved"
             and beneficiary
-            and beneficiary.has_bank_account
+            and beneficiary.beneficiary_type
+            == Beneficiary.BeneficiaryType.INTERNAL
             and cleaned_data.get("merchant_code")
         ):
             cleaned_data["merchant_code"] = SIMULATED_BANK_TRANSFER_CODE

@@ -62,7 +62,7 @@ The one-time manual bank detail path is not a saved-beneficiary substitute: deta
 
 ### 6. Review the payment
 
-At `/payments/review/`, the server reconstructs and validates the form from the session draft. If the saved details are missing or no longer valid, the draft is removed and the customer is asked to restart. The review shows the amount, source account, recipient, masked beneficiary destination when present, and the route. External saved bank-account beneficiaries use the deterministic `SIM-BANK-TRANSFER` simulator route; internal customer beneficiaries settle directly between SentinelPay accounts after fraud approval.
+At `/payments/review/`, the server reconstructs and validates the form from the session draft. If the saved details are missing or no longer valid, the draft is removed and the customer is asked to restart. The review shows the amount, source account, recipient, masked beneficiary destination when present, and the route. External bank beneficiaries use the selected deterministic simulator route, so the selected success, decline, timeout, or error outcome is honored. Internal customer beneficiaries settle directly between SentinelPay accounts after fraud approval.
 
 The customer may edit the details, cancel, or confirm. Cancelling removes the draft without creating a payment. Confirming sends a CSRF-protected POST. The review page does not decide the fraud result or payment outcome.
 
@@ -74,7 +74,7 @@ On confirmation, `payments.views.payment_review` calls `payments.services.create
 2. Creates a request fingerprint and checks the customer's idempotency key. An identical retry returns the original payment; a different request using the same key is rejected.
 3. Within a database transaction, looks up the source account while verifying ownership.
 4. Looks up the beneficiary while allowing only the customer's own or project-wide beneficiary.
-5. Resolves saved bank-account beneficiaries to the deterministic `SIM-BANK-TRANSFER` route. SentinelPay customer beneficiaries are additionally checked against the recipient's active account and matching currency.
+5. Preserves the selected simulator route for merchant and external bank payments. Internal SentinelPay beneficiaries use the internal transfer route and are checked against the recipient's active account and matching currency.
 6. Checks the available account balance.
 7. Builds a fraud context from persisted payment history, the beneficiary creation time, amount, and local time.
 8. Calls the existing deterministic rules engine in `fraud_engine/engine.py`.

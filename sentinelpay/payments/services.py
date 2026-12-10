@@ -444,7 +444,10 @@ def create_payment(*, customer, account_id, beneficiary_id, amount, merchant_cod
             pk=beneficiary_id,
             is_active=True,
         ).filter(Q(owner=customer) | Q(owner__isnull=True)).first()
-        if beneficiary and beneficiary.has_bank_account:
+        if (
+            beneficiary
+            and beneficiary.beneficiary_type == Beneficiary.BeneficiaryType.INTERNAL
+        ):
             merchant_code = SIMULATED_BANK_TRANSFER_CODE
     if merchant_code not in SIMULATOR_MERCHANTS:
         raise PaymentError("Unknown merchant.")
