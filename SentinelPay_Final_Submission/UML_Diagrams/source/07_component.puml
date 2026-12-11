@@ -1,0 +1,33 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam componentStyle rectangle
+actor Customer
+actor "Fraud Analyst" as Analyst
+component "Browser" as Browser
+component "Django URL routing" as Routing
+component "Banking views/forms/templates" as Banking
+component "Payment views/forms" as Payments
+component "Payment service" as Service
+component "fraud_engine\npure Python rules" as Fraud
+component "SimulatedGateway" as Gateway
+component "Audit service" as Audit
+database "SQLite default /\noptional MySQL" as DB
+Customer --> Browser
+Analyst --> Browser
+Browser --> Routing : HTTPS in deployment / HTTP local demo
+Routing --> Banking
+Routing --> Payments
+Banking --> DB
+Payments --> Service
+Service --> Fraud
+Service --> Gateway : external simulator only
+Service --> DB
+Banking --> Audit
+Service --> Audit
+Audit --> DB
+note bottom of Gateway
+  Deterministic local simulator.
+  No external payment network.
+end note
+@enduml

@@ -1,0 +1,42 @@
+@startuml
+actor Customer
+participant "Browser / Django template" as UI
+participant "Payment view + form" as View
+participant "Payment service" as Service
+participant "Fraud rules engine" as Fraud
+participant "Simulator gateway" as Gateway
+database "SQLite or configured MySQL" as DB
+participant "Audit service" as Audit
+Customer -> UI : Enter amount, account, beneficiary, route
+UI -> View : POST initiation
+View -> View : Validate ownership and fields
+View --> Customer : Review details; no funds moved yet
+Customer -> UI : Confirm
+UI -> View : POST confirmation + idempotency key
+View -> Service : create_payment(...)
+Service -> DB : Lock/check source, beneficiary, balance
+Service -> Fraud : evaluate(context)
+Fraud --> Service : score, band, decision, reasons
+Service -> DB : Persist payment + transaction
+Service -> Audit : Record correlated events
+alt STEP_UP or REVIEW
+  Service -> DB : Mark held; create fraud case
+  Service --> UI : Hold receipt; no debit
+else DECLINE
+  Service -> DB : Mark rejected; create case
+  Service --> UI : Rejection receipt; no debit
+else approved external simulator payment
+  Service -> Gateway : submit simulator code
+  Gateway --> Service : SUCCESS / DECLINED / TIMEOUT / ERROR
+  alt SUCCESS
+    Service -> DB : Post debit and ledger entry
+  else non-success/unknown
+    Service -> DB : Record outcome; no debit
+  end
+  Service --> UI : Final receipt
+else approved internal transfer
+  Service -> DB : Atomic sender debit + recipient credit
+  Service -> DB : Paired ledger postings
+  Service --> UI : Internal transfer receipt
+end
+@enduml

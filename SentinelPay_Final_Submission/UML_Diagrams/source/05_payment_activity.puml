@@ -1,0 +1,37 @@
+@startuml
+start
+:Customer authenticates;
+:Choose owned active account and recipient;
+:Enter amount and simulator route;
+:Validate request and idempotency key;
+:Display review page;
+if (Customer confirms?) then (yes)
+  :Check ownership, active status and balance;
+  :Evaluate fraud rules and persist explanations;
+  if (Decision is DECLINE?) then (yes)
+    :Reject and create fraud case;
+    :No debit;
+  else (no)
+    if (Decision is STEP_UP or REVIEW?) then (yes)
+      :Hold for review and create fraud case;
+      :No debit;
+    else (approve)
+      if (Internal SentinelPay beneficiary?) then (yes)
+        :Atomically debit sender and credit recipient;
+        :Write paired ledger entries;
+      else (external simulator)
+        :Submit deterministic simulator outcome;
+        if (Gateway returns SUCCESS?) then (yes)
+          :Post one debit and ledger entry;
+        else (no)
+          :Record failure/unknown; no debit;
+        endif
+      endif
+    endif
+  endif
+  :Record audit events and render receipt;
+else (no)
+  :Cancel without payment processing;
+endif
+stop
+@enduml

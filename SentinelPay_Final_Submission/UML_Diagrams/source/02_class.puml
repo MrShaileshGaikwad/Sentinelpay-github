@@ -1,0 +1,90 @@
+@startuml
+skinparam classAttributeIconSize 0
+class User <<Django auth>> {
+  username
+  password_hash
+  is_staff
+  is_superuser
+}
+class Customer {
+  customer_number
+  first_name
+  last_name
+  email
+  phone_number
+  kyc_status
+  risk_level
+}
+class BankBranch {
+  bank_name
+  branch_name
+  branch_code
+  ifsc_code
+}
+class BankAccount {
+  account_ref
+  account_type
+  balance
+  ledger_balance
+  currency
+  account_status
+}
+class Beneficiary {
+  beneficiary_type
+  name
+  nickname
+  encrypted_account_number
+  account_number_fingerprint
+  verification_status
+}
+class Payment {
+  public_ref
+  amount
+  merchant_code
+  status
+  fraud_score
+  fraud_decision
+  idempotency_key
+}
+class Transaction {
+  transaction_reference
+  transaction_type
+  amount
+  transaction_status
+  risk_score
+}
+class LedgerEntry {
+  amount
+  created_at
+}
+class FraudCase {
+  status
+  severity
+}
+class AuditEvent {
+  action
+  object_type
+  object_id
+  correlation_id
+  metadata
+}
+User "1" -- "0..1" Customer : profile
+User "1" -- "0..*" BankAccount : owns
+BankBranch "0..1" -- "0..*" BankAccount : serves
+User "1" -- "0..*" Beneficiary : saves
+Beneficiary "0..1" --> "0..1" BankAccount : internal destination
+BankAccount "1" <-- "0..*" Payment : source
+Beneficiary "0..1" <-- "0..*" Payment : recipient
+Payment "1" -- "0..1" Transaction : sender transaction
+BankAccount "1" -- "0..*" Transaction : activity
+Payment "1" -- "0..*" LedgerEntry : postings
+BankAccount "1" -- "0..*" LedgerEntry : ledger
+Payment "1" -- "0..1" FraudCase : case
+User "0..1" -- "0..*" FraudCase : reviewer
+User "0..1" -- "0..*" AuditEvent : actor
+note right of Transaction
+  Internal transfer recipient entry
+  may have no Payment FK; its
+  description carries the reference.
+end note
+@enduml

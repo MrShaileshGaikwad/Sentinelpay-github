@@ -1,0 +1,25 @@
+@startuml
+start
+:Build payment context from account/payment history;
+:Evaluate R-01 through R-08;
+:Sum points and cap at 100;
+if (Score >= 80?) then (yes)
+  :DECLINE / CRITICAL;
+  :Reject; create fraud case;
+else (no)
+  if (Score >= 50?) then (yes)
+    :REVIEW;
+    :Hold; create fraud case;
+  else (no)
+    if (Score >= 30?) then (yes)
+      :STEP_UP / MEDIUM;
+      :Hold; challenge flow not implemented;
+    else (no)
+      :APPROVE / LOW;
+      :Continue simulated processing;
+    endif
+  endif
+endif
+:Persist score, rule results, ruleset version and audit events;
+stop
+@enduml

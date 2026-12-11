@@ -1,0 +1,187 @@
+@startuml
+top to bottom direction
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam backgroundColor #F4F7FB
+skinparam defaultFontName Arial
+skinparam titleFontSize 22
+skinparam titleFontColor #17324D
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #244B68
+  FontColor #17324D
+  AttributeFontColor #334155
+  FontSize 13
+  AttributeFontSize 11
+}
+skinparam ArrowColor #0B7A75
+skinparam ArrowThickness 1.4
+title SENTINELPAY | CORE DATABASE ERD
+caption Core application tables. || = one, o| = zero or one, o{ = zero or many. Framework support tables are omitted.
+
+entity "auth_user" as U {
+  * id : bigint <<PK>>
+  --
+  username : varchar
+  password : hash
+  first_name : varchar
+  last_name : varchar
+  email : varchar
+  is_staff : boolean
+  is_superuser : boolean
+}
+
+entity "banking_customer" as C {
+  * id : bigint <<PK>>
+  --
+  user_id : bigint <<FK, UQ>>
+  customer_number : varchar <<UQ>>
+  first_name : varchar
+  last_name : varchar
+  email : varchar
+  phone_number : varchar
+  date_of_birth : date
+  address : text
+  kyc_status : varchar
+  risk_level : varchar
+  is_active : boolean
+}
+
+entity "banking_bankbranch" as BR {
+  * id : bigint <<PK>>
+  --
+  bank_name : varchar
+  branch_name : varchar
+  branch_code : varchar <<UQ>>
+  ifsc_code : varchar <<UQ>>
+  is_active : boolean
+}
+
+entity "banking_account" as AC {
+  * id : bigint <<PK>>
+  --
+  owner_id : bigint <<FK>>
+  branch_id : bigint <<FK, nullable>>
+  account_number : varchar <<UQ>>
+  account_type : varchar
+  currency : varchar
+  available_balance : decimal
+  ledger_balance : decimal
+  account_status : varchar
+  debit_card_expiry_date : date
+}
+
+entity "banking_beneficiary" as B {
+  * id : bigint <<PK>>
+  --
+  owner_id : bigint <<FK, nullable>>
+  destination_account_id : bigint <<FK, nullable>>
+  beneficiary_name : varchar
+  beneficiary_account : varchar
+  beneficiary_type : varchar
+  bank_code : varchar
+  bank_name : varchar
+  nickname : varchar
+  account_type : varchar
+  encrypted_account_number : text
+  account_number_fingerprint : varchar
+  account_number_last4 : varchar
+  verification_status : varchar
+}
+
+entity "payments_payment" as P {
+  * id : bigint <<PK>>
+  --
+  customer_id : bigint <<FK>>
+  source_account_id : bigint <<FK>>
+  beneficiary_id : bigint <<FK, nullable>>
+  public_ref : uuid <<UQ>>
+  amount : decimal
+  currency : varchar
+  merchant_code : varchar
+  idempotency_key : varchar
+  status : varchar
+  fraud_score : integer <<nullable>>
+  fraud_decision : varchar
+  fraud_reasons : json
+  gateway_code : varchar
+}
+
+entity "banking_transaction" as T {
+  * id : bigint <<PK>>
+  --
+  account_id : bigint <<FK>>
+  payment_id : bigint <<FK, nullable, UQ>>
+  beneficiary_id : bigint <<FK, nullable>>
+  transaction_reference : uuid <<UQ>>
+  transaction_type : varchar
+  amount : decimal
+  currency : varchar
+  transaction_status : varchar
+  risk_score : decimal
+  created_at : datetime
+  processed_at : datetime <<nullable>>
+}
+
+entity "payments_ledgerentry" as L {
+  * id : bigint <<PK>>
+  --
+  account_id : bigint <<FK>>
+  payment_id : bigint <<FK>>
+  amount : decimal
+  created_at : datetime
+  UQ (payment_id, account_id)
+}
+
+entity "payments_fraudcase" as FC {
+  * id : bigint <<PK>>
+  --
+  payment_id : bigint <<FK, UQ>>
+  assigned_reviewer_id : bigint <<FK, nullable>>
+  status : varchar
+  severity : varchar
+  created_at : datetime
+  updated_at : datetime
+}
+
+entity "audit_auditevent" as AE {
+  * id : bigint <<PK>>
+  --
+  actor_id : bigint <<FK, nullable>>
+  action : varchar
+  object_type : varchar
+  object_id : varchar
+  correlation_id : uuid <<nullable>>
+  metadata : json
+  created_at : datetime
+}
+
+' Hidden links keep entities in a readable, broad, top-to-bottom layout.
+U -[hidden]down-> C
+C -[hidden]right-> BR
+BR -[hidden]down-> AC
+AC -[hidden]right-> B
+B -[hidden]right-> AE
+AC -[hidden]down-> P
+P -[hidden]right-> T
+T -[hidden]right-> L
+L -[hidden]right-> FC
+
+U ||--o| C
+U ||--o{ AC
+BR |o--o{ AC
+U |o--o{ B
+AC |o--o{ B
+U ||--o{ P
+AC ||--o{ P
+B |o--o{ P
+AC ||--o{ T
+B |o--o{ T
+P |o--o| T
+P ||--o{ L
+AC ||--o{ L
+P ||--o| FC
+U |o--o{ FC
+U |o--o{ AE
+@enduml

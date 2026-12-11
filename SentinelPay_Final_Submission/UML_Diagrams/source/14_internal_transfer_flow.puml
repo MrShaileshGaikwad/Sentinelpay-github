@@ -1,0 +1,23 @@
+@startuml
+start
+:Customer selects verified SentinelPay beneficiary;
+:Confirm amount on payment review screen;
+:Validate sender ownership and both active accounts;
+:Check recipient != sender and currency matches;
+:Check sender balance and recipient balance limit;
+:Run deterministic fraud policy;
+if (Approved?) then (yes)
+  :Begin database transaction;
+  :Debit sender account;
+  :Credit recipient account;
+  :Create paired ledger entries;
+  :Create recipient-side transaction row;
+  :Commit atomically;
+  :Record correlated audit events;
+  :Display successful internal-transfer receipt;
+else (held/rejected)
+  :Persist payment decision and fraud case as applicable;
+  :Do not update either balance;
+endif
+stop
+@enduml

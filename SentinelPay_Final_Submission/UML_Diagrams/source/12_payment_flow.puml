@@ -1,0 +1,30 @@
+@startuml
+start
+:Sign in;
+:Select source account and beneficiary;
+:Enter amount and simulator choice;
+:Review details;
+:Confirm;
+:Server validates ownership, status, balance and idempotency;
+:Rules engine evaluates R-01..R-08;
+if (Decision?) then (DECLINE)
+  :Reject; no debit;
+elseif (STEP_UP / REVIEW)
+  :Hold and create fraud case; no debit;
+else (APPROVE)
+  if (Internal recipient?) then (yes)
+    :Atomic sender debit + recipient credit;
+    :Paired ledger entries;
+  else (no)
+    :Simulator returns configured outcome;
+    if (SUCCESS?) then (yes)
+      :Debit source and create ledger entry;
+    else (no)
+      :FAIL/UNKNOWN; no debit;
+    endif
+  endif
+endif
+:Persist transaction and audit stages;
+:Show receipt / status;
+stop
+@enduml

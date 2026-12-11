@@ -1,0 +1,15 @@
+@startuml
+!pragma layout smetana
+left to right direction
+rectangle "Customer" as Customer
+rectangle "Fraud Analyst / Superuser" as Staff
+rectangle "SentinelPay\nDjango platform" as System
+database "SQLite or optional\nconfigured MySQL" as Data
+rectangle "Deterministic payment\nsimulator" as Sim
+Customer --> System : Registration, profile, beneficiary,\npayment and report requests
+System --> Customer : Account overview, review, receipt,\nhistory and CSV
+Staff --> System : Monitoring and case-review actions
+System --> Staff : Risk metrics, transactions,\ncases and audit evidence
+System <--> Data : Customer, account, payment,\nledger, fraud and audit records
+System <--> Sim : Local outcome code and result\n(no external payment network)
+@enduml

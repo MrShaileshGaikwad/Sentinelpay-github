@@ -1,0 +1,38 @@
+@startuml
+!pragma layout smetana
+left to right direction
+rectangle "Customer" as Customer
+rectangle "Staff" as Staff
+component "1. Identity and profile" as Identity
+component "2. Accounts and beneficiaries" as Accounts
+component "3. Payment orchestration" as Payments
+component "4. Fraud scoring and cases" as Fraud
+component "5. Reporting and history" as Reports
+component "6. Audit trail" as Audit
+database "D1 Customers / Accounts" as D1
+database "D2 Beneficiaries" as D2
+database "D3 Payments / Transactions / Ledger" as D3
+database "D4 Fraud cases / Audit events" as D4
+component "Local simulator" as Simulator
+Customer --> Identity : credentials/profile
+Identity <--> D1
+Customer --> Accounts : account/recipient actions
+Accounts <--> D1
+Accounts <--> D2
+Customer --> Payments : initiate/review/confirm
+Payments <--> D1
+Payments <--> D2
+Payments <--> Fraud
+Payments <--> Simulator : deterministic result
+Payments <--> D3
+Fraud <--> D4
+Payments --> Audit
+Accounts --> Audit
+Audit --> D4
+Customer --> Reports : history/analytics/export
+Reports <--> D1
+Reports <--> D3
+Reports <--> D4
+Staff --> Fraud : monitor and review cases
+Staff --> Audit : audit review
+@enduml

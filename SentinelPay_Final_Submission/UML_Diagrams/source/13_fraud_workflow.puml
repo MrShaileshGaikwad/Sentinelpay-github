@@ -1,0 +1,23 @@
+@startuml
+start
+:Create PaymentContext from amount,\naccount history, attempts, beneficiary and local time;
+:Run eight deterministic rules;
+:Store triggered/evaluated state and explanations;
+:Sum rule points; cap at 100;
+if (score >= 80?) then (yes)
+  :DECLINE / CRITICAL;
+  :Reject payment; create case;
+elseif (score >= 50?) then (yes)
+  :REVIEW / MEDIUM or HIGH;
+  :Hold payment; create case;
+elseif (score >= 30?) then (yes)
+  :STEP_UP / MEDIUM;
+  :Hold payment; no implemented challenge;
+else (no)
+  :APPROVE / LOW;
+  :Continue simulated processing;
+endif
+:Expose case to authorized analyst;
+:Record case updates in append-only audit events;
+stop
+@enduml

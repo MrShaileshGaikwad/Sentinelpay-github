@@ -1,0 +1,37 @@
+@startuml
+left to right direction
+actor Customer
+actor "Fraud Analyst" as Analyst
+actor Superuser
+rectangle "SentinelPay Django application" {
+  usecase "Register and sign in" as UC1
+  usecase "Manage customer profile" as UC2
+  usecase "View account overview" as UC3
+  usecase "Manage beneficiaries" as UC4
+  usecase "Initiate and review payment" as UC5
+  usecase "Evaluate deterministic risk rules" as UC6
+  usecase "Process simulator outcome" as UC7
+  usecase "View history, receipt and CSV" as UC8
+  usecase "View customer risk analytics" as UC9
+  usecase "Monitor transactions and risk" as UC10
+  usecase "Review fraud cases" as UC11
+  usecase "Manage users, accounts and audit" as UC12
+}
+Customer --> UC1
+Customer --> UC2
+Customer --> UC3
+Customer --> UC4
+Customer --> UC5
+Customer --> UC8
+Customer --> UC9
+UC5 .> UC6 : <<include>>
+UC5 .> UC7 : <<include>>
+Analyst --> UC10
+Analyst --> UC11
+Superuser --> UC10
+Superuser --> UC11
+Superuser --> UC12
+note bottom of UC7
+  Simulator only; no bank/payment network.
+end note
+@enduml

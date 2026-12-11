@@ -1,0 +1,30 @@
+@startuml
+actor "Customer A" as A
+participant "Payment view" as View
+participant "Payment service" as Service
+participant "Fraud rules engine" as Fraud
+database "Database transaction" as DB
+participant "Audit service" as Audit
+A -> View : Select verified internal beneficiary
+View --> A : Show review details and simulation notice
+A -> View : Confirm transfer
+View -> Service : create_payment(account, beneficiary, amount, key)
+Service -> DB : Lock sender, recipient and beneficiary
+Service -> DB : Validate ownership, active status, currency, balance
+Service -> Fraud : Evaluate transfer risk
+Fraud --> Service : score and decision
+alt held or rejected
+  Service -> DB : Persist held/rejected payment; no balance updates
+else approved
+  Service -> DB : Atomic sender debit
+  Service -> DB : Atomic recipient credit
+  Service -> DB : Create two ledger entries
+  Service -> DB : Create recipient transaction row
+end
+Service -> Audit : Record correlated audit events
+Service --> A : Receipt and final status
+note over Service,DB
+  Internal route bypasses the external simulator.
+  Any failed posting rolls back the database transaction.
+end note
+@enduml

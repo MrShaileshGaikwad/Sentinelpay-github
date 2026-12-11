@@ -1,7 +1,9 @@
+import re
 from decimal import Decimal
 
 import pytest
 from cryptography.fernet import Fernet
+from django.test import Client
 from django.urls import reverse
 
 from banking.models import BankAccount, BankBranch, Beneficiary, Customer, Transaction
@@ -67,6 +69,28 @@ def test_customer_can_add_encrypted_beneficiary_and_only_sees_masked_number(clie
     assert response.status_code == 200
     assert b"9012" in response.content
     assert b"123456789012" not in response.content
+
+
+@pytest.mark.django_db
+def test_beneficiary_form_accepts_its_current_csrf_token(customer):
+    csrf_client = Client(enforce_csrf_checks=True)
+    csrf_client.force_login(customer)
+
+    form_page = csrf_client.get(reverse("beneficiary-create"))
+    assert form_page.status_code == 200
+    token = re.search(
+        rb'name="csrfmiddlewaretoken" value="([^"]+)"',
+        form_page.content,
+    )
+    assert token is not None
+
+    response = csrf_client.post(
+        reverse("beneficiary-create"),
+        {"csrfmiddlewaretoken": token.group(1).decode(), **beneficiary_data()},
+    )
+
+    assert response.status_code == 302
+    assert Beneficiary.objects.filter(owner=customer).exists()
 
 
 @pytest.mark.django_db

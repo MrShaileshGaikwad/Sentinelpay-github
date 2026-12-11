@@ -1,0 +1,21 @@
+@startuml
+!pragma layout smetana
+node "Customer / analyst device" {
+  artifact "Web browser"
+}
+node "Application host" {
+  artifact "Python 3.12 + Django 5.2"
+  artifact "Templates, local CSS/JavaScript"
+  artifact "Banking / Payments / Fraud / Audit modules"
+}
+database "Development and automated-test DB\nSQLite" as SQLite
+database "Optional configured DB\nMySQL 8 (not production-verified)" as MySQL
+component "Deterministic simulator\ninside application" as Simulator
+"Web browser" --> "Python 3.12 + Django 5.2" : HTTP in local demo
+"Python 3.12 + Django 5.2" --> SQLite
+"Python 3.12 + Django 5.2" --> MySQL : optional DB_ENGINE=mysql
+"Python 3.12 + Django 5.2" --> Simulator
+note bottom of Simulator
+  No real banking/payment gateway connection.
+end note
+@enduml
